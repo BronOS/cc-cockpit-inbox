@@ -12,7 +12,7 @@ against that code by a test; if the two differ, the code wins.)
 ```
 
 - A plugin provides one major per name: `inbox-feed` 2 only. A source at major 1 is invisible to the
-  Inbox. A source may provide other services too, and may `uses` what it needs (Jira uses `reviewer`).
+  Inbox. A source may provide other services too, and may `uses` what it needs (Chat uses `triage`).
 - Needs cc-cockpit 0.10.0 or newer (feed events ride on `ctx.services.emit`, the item overlay on
   `ctx.overlay.buttons`). There is no manifest field for an app version: say it in the plugin's
   `description` ("Needs cc-cockpit 0.10.0.").
@@ -117,19 +117,17 @@ source's own and is shown as a plain button.
 
 ## The item in an overlay
 
-The `open` action shows the item in an overlay (a page, or the reviewer plugin's diff for code review).
-Rules the Inbox and the app rely on:
+The `open` action shows the item in the source's own window: an html overlay of its plugin, opened with
+`ctx.overlay.start`, so the source is the overlay's opener. Rules the Inbox and the app rely on:
 
 - Open it with `ctx.overlay.start({ ..., ready: 'manual', type: { name: 'inbox-item', data: { source: ctx.pluginId, id } } })`
-  (or pass the same `type` to the reviewer's `annotate`). `ready: 'manual'` shows the loader at once;
-  signal ready when the page has drawn the content.
+  `ready: 'manual'` shows the loader at once; signal ready when the page has drawn the content.
 - Register toolbar buttons with `ctx.overlay.buttons('inbox-item', (info) => [...])`. Return the item's
   current actions except `open`, as `{ id, label, run }` where `run` calls the same code as `act`; return
   `[]` unless `info.type.data.source === ctx.pluginId` and `info.type.data.id` is one of your current items.
 - Check `info.opener` (the app's record of who opened the overlay; `data` comes from the opener and is
-  untrusted): only your own plugin id, or the reviewer plugin you handed the item to
-  (`ctx.services.provider('reviewer')`), may get your item buttons. Another plugin opening an overlay
-  that names your item gets none. A `run` that fails should throw after showing the error in your panel.
+  untrusted): only your own plugin id may get your item buttons, since your window is the one you
+  opened. Another plugin opening an overlay that names your item gets none. A `run` that fails should throw after showing the error in your panel.
 - `handle.onDiscuss` supplies the item's text for "Discuss with Claude".
 
 ## Skeleton of a source host

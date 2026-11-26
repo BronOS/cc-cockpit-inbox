@@ -292,9 +292,9 @@ lead@example.com` (the rule's name instead when it has one), `no rule`. The numb
 
 ## The item in an overlay
 
-A source opens its item's overlay itself (the row's `open`), tagged `inbox-item { source: <its plugin id>, id }`
-(directly or through the reviewer's `annotate({ ..., type })`), opened at once with `ready: 'manual'` and filled when
-the content is there (design-next §3.4). Buttons in the app's toolbar:
+A source opens its item's overlay itself (the row's `open`): its own window, started with `ctx.overlay.start`, so the
+source is the overlay's opener. It is tagged `inbox-item { source: <its plugin id>, id }`, opened at once with
+`ready: 'manual'` and filled when the content is there (design-next §3.4). Buttons in the app's toolbar:
 
 - the **source** registers `ctx.overlay.buttons('inbox-item', ...)` and returns its item's current actions (not
   `open`) when `data.source` is its own id and `data.id` is one of its items; `run` calls the same code as `act`;
@@ -387,8 +387,8 @@ read and edit the same sets with the same check and the same save:
 - **Adds**: fields as in the table (label names through its label map; system labels as `important`, `starred`,
   `category:<name>`; alerts as `alert` and `alert:<name>`); `snapshot`, `act` (open, markRead, markUnread); `item` /
   `gone` from a diff after each poll and after a mark; `sync` after activate's first cached view, after a sign-in and
-  after a recovered error; overlay buttons for its `inbox-item`s; `ready: 'manual'` opens; `type` passed to the
-  reviewer's `annotate`. Its scope line in its panel and in its settings description.
+  after a recovered error; overlay buttons for its `inbox-item`s; `ready: 'manual'` opens; `type` on its own
+  item window. Its scope line in its panel and in its settings description.
 
 ### Chat (next minor)
 
