@@ -39,7 +39,8 @@ had done and snooze). Port its decisions, not its user-specific text.
 5. **One list** with a source badge (CHAT / MAIL / JIRA), sorted by score. No Jev: the items come
    triaged by their plugins (each plugin's own jev-triage use); Inbox only re-ranks.
 6. **A click opens the item the way its plugin does**: the feed's `open(id)` runs the plugin's own
-   open (the reviewer overlay, with the Jira companion where the plugin shows one).
+   open (its own item window, with another plugin's part beside it where one applies, such as the
+   Jira issue a mail names).
 7. **Calendar**: the old cockpit's timeline as a strip with a now line, a "next event" card with
    Join, and a few upcoming events with Accept for an unanswered invitation. Its position is a
    setting: top (default), bottom, in the list (the next event pinned as a CAL item shortly before it

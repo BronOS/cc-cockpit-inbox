@@ -120,7 +120,7 @@ source's own and is shown as a plain button.
 The `open` action shows the item in the source's own window: an html overlay of its plugin, opened with
 `ctx.overlay.start`, so the source is the overlay's opener. Rules the Inbox and the app rely on:
 
-- Open it with `ctx.overlay.start({ ..., ready: 'manual', type: { name: 'inbox-item', data: { source: ctx.pluginId, id } } })`
+- Open it with `ctx.overlay.start({ ..., ready: 'manual', type: { name: 'inbox-item', data: { source: ctx.pluginId, id } } })`.
   `ready: 'manual'` shows the loader at once; signal ready when the page has drawn the content.
 - Register toolbar buttons with `ctx.overlay.buttons('inbox-item', (info) => [...])`. Return the item's
   current actions except `open`, as `{ id, label, run }` where `run` calls the same code as `act`; return
