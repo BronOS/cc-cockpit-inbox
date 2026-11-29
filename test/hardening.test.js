@@ -362,3 +362,82 @@ test('a refusal buffered before a sync that resets the counts is not added back 
   assert.equal(s.get('bronos.mail').refused, 0, "the sync's counts are the latest")
   s.dispose()
 })
+
+// ---- a registry read that fails (the app removes a window's specs before it deactivates the plugins) ----
+
+/** The ctx's collected set for `service`, with a `providers()` that throws while `state.broken`. */
+function breakable(ctx, service) {
+  const state = { broken: false }
+  const set = ctx.services.useAll(service)
+  const wrapped = {
+    providers: () => {
+      if (state.broken) throw new Error(`plugin bronos.inbox does not declare service "${service}" in services.uses`)
+      return set.providers()
+    },
+    on: (...a) => set.on(...a),
+    onChange: (...a) => set.onChange(...a),
+  }
+  return { state, set: wrapped }
+}
+
+test('a failed read of the annotators keeps them; a store disposed before the recheck logs nothing', async () => {
+  const ctx = fakeCtx()
+  ctx.addAnnotator('bronos.fm', fakeAnnotator({ label: 'Summary' }, [ann('m1')]))
+  const { state, set } = breakable(ctx, 'inbox-annotate')
+  const warns = []
+  const timers = fakeTimers()
+  const s = createAnnotations(set, { log: { warn: (m) => warns.push(m) }, callMs: 200, now: () => NOW, timers })
+  await s.start()
+  await settle()
+  state.broken = true
+  ctx.addAnnotator('bronos.other', fakeAnnotator({ label: 'Other' }, []))
+  await settle()
+  assert.deepEqual(s.list().map((x) => [x.pluginId, x.count]), [['bronos.fm', 1]], 'not read as "no annotators"')
+  assert.deepEqual(warns, [], 'nothing logged yet: the window may be closing')
+  s.dispose()
+  timers.fire()
+  assert.deepEqual(warns, [], 'it was: nothing logged')
+})
+
+test('a read of the annotators that keeps failing is warned once, the set kept; the next good read catches up', async () => {
+  const ctx = fakeCtx()
+  ctx.addAnnotator('bronos.fm', fakeAnnotator({ label: 'Summary' }, [ann('m1')]))
+  const { state, set } = breakable(ctx, 'inbox-annotate')
+  const warns = []
+  const timers = fakeTimers()
+  const s = createAnnotations(set, { log: { warn: (m) => warns.push(m) }, callMs: 200, now: () => NOW, timers })
+  await s.start()
+  await settle()
+  state.broken = true
+  ctx.addAnnotator('bronos.other', fakeAnnotator({ label: 'Other' }, []))
+  await settle()
+  timers.fire()
+  await settle()
+  assert.equal(warns.length, 1, warns.join(' | '))
+  assert.match(warns[0], /kept/)
+  assert.equal(s.list().length, 1)
+  state.broken = false
+  timers.fire()
+  await settle()
+  assert.deepEqual(s.list().map((x) => x.pluginId), ['bronos.fm', 'bronos.other'], 'read again until it works')
+  s.dispose()
+})
+
+test('a failed read of the feeds keeps the sources', async () => {
+  const ctx = fakeCtx()
+  ctx.addProvider('bronos.mail', fakeFeedV2(MAIL, [item2('m1')]))
+  const { state, set } = breakable(ctx, 'inbox-feed')
+  const warns = []
+  const timers = fakeTimers()
+  const s = createSources(set, { log: { warn: (m) => warns.push(m) }, callMs: 200, timers })
+  await s.start()
+  await settle()
+  state.broken = true
+  ctx.addProvider('bronos.other', fakeFeedV2(MAIL, []))
+  await settle()
+  assert.deepEqual(s.get('bronos.mail').items.map((i) => i.id), ['m1'])
+  assert.deepEqual(warns, [])
+  s.dispose()
+  timers.fire()
+  assert.deepEqual(warns, [])
+})

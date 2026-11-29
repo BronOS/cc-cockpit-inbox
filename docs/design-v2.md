@@ -148,6 +148,10 @@ in the host, with no rate or size limit (it never leaves the host), so a 1000-it
   counted, and a `sync` that replaces the list replaces what was buffered before it. Past 2,000 buffered events the
   buffer is dropped and the snapshot asked again once at once, then after 5 s, doubling up to 5 minutes, so a provider
   that floods every snapshot cannot keep Inbox asking in a loop. The annotators' store works the same way.
+- **A refused read**: a `providers()` that throws is not "no providers". The app removes a closing window's
+  declarations before it deactivates the plugins, so a change notice in that gap finds Inbox's own declaration gone.
+  Both stores keep their set, read again after 1 s, say nothing when Inbox was disposed by then, and otherwise warn
+  once and read again every minute.
 - **Logs**: a provider's failed call (describe, snapshot, an action) is logged as a fixed category ("failed", "did not
   answer in 10 s"), never with the provider's error text, which can hold mail text.
 - **Order**: events of one provider arrive in emit order (one realm). The last `item` for an id wins.
