@@ -188,8 +188,8 @@ the oldest by `time` are left out, with that count on the source's line.
 
 ## The annotate contract (`inbox-annotate`, v1)
 
-Any plugin may give an item a one-line summary and labels; Inbox draws what it gets and does not know what made it
-(Oleg: "so that Inbox knows nothing about the FM plugin"). Installing an annotator brings the feature; pausing,
+Any plugin may give an item a one-line summary and labels; Inbox draws what it gets and does not know what made it.
+Installing an annotator brings the feature; pausing,
 disabling or removing it takes it away, and with none the rows are exactly as before. Inbox `uses` and `collects`
 `inbox-annotate` 1 beside the feeds (`dist/lib/annotations.js`, lib/sources.js's machinery over a second name).
 
@@ -377,7 +377,7 @@ lead@example.com` (the rule's name instead when it has one), `no rule`. The numb
 - **Groups**: `details.cc-group` with name and count; Rest collapsed by default; a group's open state is remembered.
 - **Row** (`.cc-row`): source badge, title, from · place · time, the preview's first line (muted), up to 3 labels as
   `.cc-chip` (the source's first), the rule reason. With an annotator's current line, the line is drawn in place of the
-  preview's first line (a chat row's message too, D4, A24); its hover reads "<label> · line by <plugin id>", a newline,
+  preview's first line (a chat row's message too); its hover reads "<label> · line by <plugin id>", a newline,
   then the raw preview. The state carries `annotators: [{ pluginId, label }]` once; a row carries `line` and `lineBy`.
   Over the post budget the raw previews go first and the lines stay; actions on hover and focus: the source's actions except `open`, then Done. Click or
   Enter runs `act(id, 'open')`.
@@ -409,7 +409,7 @@ inside the app's central Settings, with the component stylesheet:
 - **Sources**: read-only list: label, scope, state, item count; a note that a source is kept out with a rule
   (`source is X` → Rest) or in that plugin's own settings.
 - **Annotators** (only when there is one): read-only list: label, plugin id, annotations held, refusals, a failed
-  snapshot; the note names no plugin (D3).
+  snapshot; the note names no plugin (Inbox does not know what annotates).
 - **Agenda**: top, bottom, off.
 - **Item overlay**: "Close the item after Mark read or Done" (on by default), part of the set like the agenda.
 
@@ -567,16 +567,15 @@ All accepted as recommended (Oleg, 2026-11-04).
 10. "In the Inbox" marks in source panels (decision 15, optional): an `inbox` service with placements by id? Recommended: later.
 11. App: warn on the Plugins page when a provider's major differs from a collector's? Recommended: yes, in the same app release.
 12. At most 1000 items kept per source? Recommended: yes, with the over-cap count shown.
-13. Annotations (Oleg, 2026-11-29): every item may get a line (D1), through a generic contract Inbox collects, knowing
-    nothing of who annotates (D3), drawn in place of the preview line with the raw preview in the hover (D4). The
-    item's `preview` is unchanged and annotators' labels join the source's for rules and search (L3).
+13. Annotations (Oleg, 2026-11-29): every item may get a line, mail, chat and Jira alike, through a generic contract
+    Inbox collects, knowing nothing of who annotates, drawn in place of the preview line with the raw preview in the
+    hover. The item's `preview` is unchanged and annotators' labels join the source's for rules and search.
 
 ## As built (annotations, 2026-11-29)
 
-Built from the brainstorm design and its spec review (in the cc-cockpit team run "Inbox annotations with on-device
-summaries"); D1, D3, D4 and answers A14-A29 there. Not decided by Inbox: what annotates (the first annotator is a
-separate plugin running Apple's on-device model). A24 (a chat row shows the line in place of its message) awaits
-Oleg's review.
+Inbox does not decide what annotates (the first annotator is a separate plugin running Apple's on-device model).
+Open: whether a chat row should show the line in place of its message (built that way, like every other row) is
+left for Oleg's review.
 
 - `dist/lib/feed.js`: `ANN_CAPS` (`line` 200, `labels` 5, `held` 5,000, `cleared` 500, `merged` 25), `annotationOf`,
   `annotationsOf`, `clearedOf`, `annotatorDescOf`; `labelsOf` takes a cap.

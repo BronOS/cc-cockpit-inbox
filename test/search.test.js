@@ -42,7 +42,7 @@ test('Done items are found and marked, live or stored-title only', () => {
   assert.equal(search('other', items, done)[0].done, false)
 })
 
-test('A22: an annotator line on the merged item is searched (the host sets it only while it is current)', () => {
+test('an annotator line on the merged item is searched (the host sets it only while it is current)', () => {
   const { search: run } = require('../dist/lib/search')
   const items = [
     { source: 'p.mail', id: 'a', title: 'Re: keys', preview: 'Hi', labels: ['needs-reply'], line: 'Dana wants a confirmation' },

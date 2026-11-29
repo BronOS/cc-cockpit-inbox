@@ -262,7 +262,7 @@ function createAnnotations(set, opts = {}) {
     const ids = new Set(list.map((p) => p.pluginId))
     for (const [id, r] of [...annotators]) {
       if (ids.has(id)) continue
-      // A leaving annotator takes its annotations with it (rule 7: a disabled one cannot send an empty sync).
+      // A leaving annotator takes its annotations with it (a disabled one cannot send an empty sync).
       annotators.delete(id)
       reorder()
       changed(new Set(r.items.keys()))

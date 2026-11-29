@@ -130,7 +130,7 @@ function chatHead(r, message) {
  *   An @mention is a mark ("mentions you").
  * - Any other row: the title, then the meta (from · place), then the preview's first line.
  * - An annotator's line (`line`, `lineBy`: design-v2 "The annotate contract") is drawn in place of
- *   the preview's first line, a chat row's message too (D4, A24); the raw text moves to the hover
+ *   the preview's first line, a chat row's message too; the raw text moves to the hover
  *   (`lineTitle`: "<label> · line by <plugin id>", a newline, the raw preview). `chatHead` still
  *   reads the raw message: it compares the title with it to name the DM person and the thread.
  *   `labels` (annotatorLabels) gives each annotator's label; a missing one shows the plugin id.

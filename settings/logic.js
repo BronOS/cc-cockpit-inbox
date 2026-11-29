@@ -34,7 +34,7 @@ const AGENDA_CHOICES = Object.freeze([
   { value: 'off', label: 'Off' },
 ])
 const DEFAULT_MIN = 0.8
-// Inbox does not know what annotates (D3): the note names no plugin.
+// Inbox does not know what annotates: the note names no plugin.
 const ANNOTATOR_NOTE = 'Plugins that add a one-line summary and labels to the rows. A line shows only for the message it was made for; the hover keeps the source’s own preview. Pause or remove the plugin to go back to previews.'
 const SOURCE_NOTE = 'To keep a source out of the list, add a rule "source is <its id>" to Rest, or turn its feed off in that plugin’s own settings.'
 

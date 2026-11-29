@@ -1,6 +1,5 @@
 'use strict'
-// The annotate contract on Inbox's side (design-v2 "The annotate contract", task 01 rules 1-11 and
-// spec-review A14-A29): the store over a fake `inbox-annotate` set, and the host's rows, rules, search,
+// The annotate contract on Inbox's side (design-v2 "The annotate contract", "Inbox's rules"): the store over a fake `inbox-annotate` set, and the host's rows, rules, search,
 // Jev, budget, CLI and settings page with annotators beside the feeds.
 const test = require('node:test')
 const assert = require('node:assert/strict')
@@ -55,7 +54,7 @@ const needsReplyRule = { id: 'reply', enabled: true, group: 'now', when: [{ fiel
 
 // ---- rows ----
 
-test('rule 2: an annotation that comes before its item is held, and the row shows it once the item arrives', async () => {
+test('an annotation that comes before its item is held, and the row shows it once the item arrives', async () => {
   const mail = mailFeed([])
   const fm = fakeAnnotator({ label: 'Summary' }, [ann('m1')])
   const { ctx, inbox } = setup({ feeds: { 'bronos.mail': mail }, annotators: { 'bronos.fm': fm } })
@@ -73,7 +72,7 @@ test('rule 2: an annotation that comes before its item is held, and the row show
   inbox.dispose()
 })
 
-test('rule 1: who annotated is the listener pluginId, never a field in the data', async () => {
+test('who annotated is the listener pluginId, never a field in the data', async () => {
   const fm = fakeAnnotator()
   const other = fakeAnnotator({ label: 'Other' })
   const { ctx, inbox } = setup({ feeds: { 'bronos.mail': mailFeed([item2('m1')]) }, annotators: { 'bronos.fm': fm, 'z.other': other } })
@@ -90,7 +89,7 @@ test('rule 1: who annotated is the listener pluginId, never a field in the data'
   inbox.dispose()
 })
 
-test('rule 3, A16: a new rev hides the old annotation, its line and its labels alike', async () => {
+test('a new rev hides the old annotation, its line and its labels alike', async () => {
   const mail = mailFeed([item2('m1', { preview: 'raw' })])
   const fm = fakeAnnotator({ label: 'Summary' }, [ann('m1', { labels: ['needs-reply'] })])
   const { ctx, inbox } = setup({ feeds: { 'bronos.mail': mail }, annotators: { 'bronos.fm': fm } })
@@ -114,7 +113,7 @@ test('rule 3, A16: a new rev hides the old annotation, its line and its labels a
   inbox.dispose()
 })
 
-test('A1: the annotation rev is read as the item rev is (whitespace collapsed, cut at 100), so an echo matches', async () => {
+test('the annotation rev is read as the item rev is (whitespace collapsed, cut at 100), so an echo matches', async () => {
   const rev = `a  b${'x'.repeat(150)}`
   const fm = fakeAnnotator({ label: 'Summary' }, [ann('m1', { rev })])
   const { ctx, inbox } = setup({ feeds: { 'bronos.mail': mailFeed([item2('m1', { rev })]) }, annotators: { 'bronos.fm': fm } })
@@ -124,7 +123,7 @@ test('A1: the annotation rev is read as the item rev is (whitespace collapsed, c
   inbox.dispose()
 })
 
-test('rule 5, A16: two annotators: the line of the first by plugin id that has one at the current rev, labels from both', async () => {
+test('two annotators: the line of the first by plugin id that has one at the current rev, labels from both', async () => {
   const a = fakeAnnotator({ label: 'A' }, [ann('m1', { line: 'from a', labels: ['a-label'] }), ann('m2', { rev: 'old', line: 'stale a', labels: ['stale'] }), ann('m3', { line: undefined, labels: ['only-labels'] })])
   const z = fakeAnnotator({ label: 'Z' }, [ann('m1', { line: 'from z', labels: ['z-label', 'A-LABEL'] }), ann('m2', { line: 'from z 2' }), ann('m3', { line: 'from z 3' })])
   const { ctx, inbox } = setup({ feeds: { 'bronos.mail': mailFeed([item2('m1', { labels: ['src'] }), item2('m2'), item2('m3')]) }, annotators: { 'z.two': z, 'a.one': a } })
@@ -141,7 +140,7 @@ test('rule 5, A16: two annotators: the line of the first by plugin id that has o
   inbox.dispose()
 })
 
-test('rule 6: cleared and sync replace only that annotator\'s annotations', async () => {
+test('cleared and sync replace only that annotator\'s annotations', async () => {
   const a = fakeAnnotator({ label: 'A' }, [ann('m1', { line: 'a1' }), ann('m2', { line: 'a2' })])
   const z = fakeAnnotator({ label: 'Z' }, [ann('m1', { line: 'z1' }), ann('m2', { line: 'z2' })])
   const { ctx, inbox } = setup({ feeds: { 'bronos.mail': mailFeed([item2('m1'), item2('m2')]) }, annotators: { 'a.one': a, 'z.two': z } })
@@ -162,7 +161,7 @@ test('rule 6: cleared and sync replace only that annotator\'s annotations', asyn
   inbox.dispose()
 })
 
-test('rule 7: an annotator leaving takes its annotations off the rows', async () => {
+test('an annotator leaving takes its annotations off the rows', async () => {
   const fm = fakeAnnotator({ label: 'Summary' }, [ann('m1', { labels: ['needs-reply'] })])
   const { ctx, inbox } = setup({ feeds: { 'bronos.mail': mailFeed([item2('m1')]) }, annotators: { 'bronos.fm': fm } })
   await inbox.first
@@ -176,7 +175,7 @@ test('rule 7: an annotator leaving takes its annotations off the rows', async ()
   inbox.dispose()
 })
 
-test("rule 8, A25: no annotator, or an app whose useAll refuses inbox-annotate: the rows are today's", async () => {
+test("no annotator, or an app whose useAll refuses inbox-annotate: the rows are today's", async () => {
   const items = [item2('m1', { preview: 'raw', labels: ['x'] })]
   const plain = setup({ feeds: { 'bronos.mail': mailFeed(structuredClone(items)) } })
   await plain.inbox.first
@@ -200,7 +199,7 @@ test("rule 8, A25: no annotator, or an app whose useAll refuses inbox-annotate: 
   plain.inbox.dispose()
 })
 
-test('rule 9: the preview is unchanged, a rule on it still holds, and a Jev answer is not asked again for an annotation', async () => {
+test('the preview is unchanged, a rule on it still holds, and a Jev answer is not asked again for an annotation', async () => {
   const jev = fakeJev(() => 0.95)
   const ctx = fakeCtx({ jev })
   const fm = fakeAnnotator()
@@ -223,7 +222,7 @@ test('rule 9: the preview is unchanged, a rule on it still holds, and a Jev answ
   inbox.dispose()
 })
 
-test('rule 10: annotation labels join rules and search, de-duplicated case-insensitively, at most 25, the source\'s first', async () => {
+test('annotation labels join rules and search, de-duplicated case-insensitively, at most 25, the source\'s first', async () => {
   const src = Array.from({ length: 20 }, (_, i) => `s${i}`)
   const fm = fakeAnnotator({ label: 'Summary' }, [ann('m1', { labels: ['S0', 'needs-reply', 'b', 'c', 'd'] })])
   const other = fakeAnnotator({ label: 'Other' }, [ann('m1', { line: undefined, labels: ['e', 'f', 'g', 'h', 'i'] })])
@@ -242,7 +241,7 @@ test('rule 10: annotation labels join rules and search, de-duplicated case-insen
   // ccc inbox why reads the same merged labels.
   const why = await ctx.runCli(['why', 'bronos.mail:m1'])
   assert.match(why.stdout, /labels has needs-reply/)
-  // Search: an annotation label, and the line (A22); never a stale one.
+  // Search: an annotation label, and the line; never a stale one.
   await ctx.sendPanel({ type: 'search', query: 'needs-reply' })
   assert.deepEqual(ctx.lastState().search.groups.flatMap((g) => g.rows.map((x) => x.id)), ['m1'])
   await ctx.sendPanel({ type: 'search', query: 'what m1 wants' })
@@ -254,7 +253,7 @@ test('rule 10: annotation labels join rules and search, de-duplicated case-insen
   inbox.dispose()
 })
 
-test('A15: a line-only change redraws without placing again; a labels change places again', async () => {
+test('a line-only change redraws without placing again; a labels change places again', async () => {
   const fm = fakeAnnotator()
   const { ctx, clock, inbox } = setup({ feeds: { 'bronos.mail': mailFeed([item2('m1', { time: NOW - 30 * MIN })]) }, annotators: { 'bronos.fm': fm } })
   await inbox.saveSettings({ ...S.defaults(), rules: [{ id: 'fresh', enabled: true, group: 'now', when: [{ field: 'time', op: 'newerThan', value: 40 }] }, ...S.defaults().rules] })
@@ -278,7 +277,7 @@ test('A15: a line-only change redraws without placing again; a labels change pla
   inbox.dispose()
 })
 
-test('A17: a slow annotator does not hold the first paint; its lines fill in when it answers', async () => {
+test('a slow annotator does not hold the first paint; its lines fill in when it answers', async () => {
   const fm = fakeAnnotator({ label: 'Summary' }, [ann('m1')])
   const release = fm.hold()
   const { ctx, inbox } = setup({ feeds: { 'bronos.mail': mailFeed([item2('m1')]) }, annotators: { 'bronos.fm': fm } })
@@ -305,7 +304,7 @@ test('the refresh asks every annotator for its snapshot again', async () => {
   inbox.dispose()
 })
 
-test('rule 4 in the host: refusals are counted on the settings page and warned at most once a minute', async () => {
+test('refusals are counted on the settings page and warned at most once a minute', async () => {
   const fm = fakeAnnotator({ label: 'Summary' }, [ann('m1'), 'junk', { source: 'bronos.mail', id: 'm2', rev: 7 }])
   const { ctx, clock, inbox } = setup({ feeds: { 'bronos.mail': mailFeed([item2('m1')]) }, annotators: { 'bronos.fm': fm } })
   await inbox.first
@@ -324,7 +323,7 @@ test('rule 4 in the host: refusals are counted on the settings page and warned a
   inbox.dispose()
 })
 
-test('A23: the budget drops the raw previews first and keeps the lines', async () => {
+test('the budget drops the raw previews first and keeps the lines', async () => {
   const big = (id, o) =>
     item2(id, {
       title: `${id} ${'t'.repeat(290)}`,
@@ -350,7 +349,7 @@ test('A23: the budget drops the raw previews first and keeps the lines', async (
   inbox.dispose()
 })
 
-test('A28: ccc inbox list shows a row\'s line under it, with who wrote it', async () => {
+test('ccc inbox list shows a row\'s line under it, with who wrote it', async () => {
   const fm = fakeAnnotator({ label: 'Summary' }, [ann('m1', { line: 'Dana wants a confirmation' })])
   const { ctx, inbox } = setup({ feeds: { 'bronos.mail': mailFeed([item2('m1'), item2('m2')]) }, annotators: { 'bronos.fm': fm } })
   await inbox.first
@@ -416,7 +415,7 @@ test('store: onChange names the changed keys; a repeat of the same annotation ch
   s.dispose()
 })
 
-test('rule 4, A18: the 5,001st annotation drops the oldest whose item Inbox does not hold, then the oldest held one', async () => {
+test('the 5,001st annotation drops the oldest whose item Inbox does not hold, then the oldest held one', async () => {
   const fm = fakeAnnotator({ label: 'Summary' }, Array.from({ length: 5000 }, (_, i) => ann(`m${i}`)))
   const { ctx, s } = store({ annotators: { 'bronos.fm': fm }, live: [mk('m0'), mk('m1')] })
   await s.start()

@@ -102,8 +102,8 @@ test('the annotate pointer in the skill states the annotate caps of the validati
 })
 
 test("the content feature's numbers are design §4's (the sources' code lives in their own repos)", () => {
-  // Literals, not code: Gmail, Chat and Jira cap and check these themselves (shared/design.md §4, spec review A2, A3,
-  // A9, A11, A13). A change there must change this text and this list together.
+  // Literals, not code: Gmail, Chat and Jira cap and check these themselves (docs/design-v2.md, "Optional feature
+  // content"). A change there must change this text and this list together.
   for (const s of ["`'content'`", '`shareFullItems`', '50,000', 'at most 4', '716,800 bytes', '700 KiB', '30 a minute', '20 s', 'Retry-After', '`self: true`', 'new Uint8Array(buf)']) {
     assert.ok(contract.includes(s), `${DIR}/contract.md must state ${s}. ${fix}`)
   }

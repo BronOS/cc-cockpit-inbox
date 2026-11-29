@@ -160,7 +160,7 @@ function rowEl(r) {
   // A chat row: the message, then the meta (marks, reason). Others: the meta (from · place), then the preview.
   if (m.message) main.append(el('span', { class: 'msg', text: m.message, title: m.lineTitle || m.message }))
   if (m.meta || m.marks.length || m.reason) main.append(meta)
-  // With an annotator's line the hover says whose line it is, then the raw preview (D4).
+  // With an annotator's line the hover says whose line it is, then the raw preview.
   if (m.preview) main.append(el('span', { class: 'preview cc-muted', text: m.preview, ...(m.lineTitle ? { title: m.lineTitle } : {}) }))
   if (m.labels.length) {
     const labels = el('span', { class: 'labels' })

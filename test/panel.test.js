@@ -376,7 +376,7 @@ test('redraws wait while a mouse button is down, then run once after the click',
   assert.equal(draws, 2, 'a press with no request draws nothing')
 })
 
-// ---- an annotator's line (design-v2 "The annotate contract"; D4, A21, A24) ----
+// ---- an annotator's line (design-v2 "The annotate contract", "The panel") ----
 
 const NAMES = new Map([['bronos.fm', 'Summary']])
 
@@ -393,7 +393,7 @@ test('a line replaces the preview line; the hover names the annotator, then the 
   assert.deepEqual(R.rowModel(row('m1', { kind: 'mail' }), NOW), { ...plain })
 })
 
-test('A24: a chat row draws the line in place of the message; the head still reads the raw message', () => {
+test('a chat row draws the line in place of the message; the head still reads the raw message', () => {
   // A DM whose title is the message itself: the person is the sender, with or without a line.
   const dm = (o) => row('c1', { kind: 'chat', to: 'direct', title: 'hey, are you there', preview: 'hey, are you there', ...o })
   const before = R.rowModel(dm(), NOW, NAMES)
@@ -413,7 +413,7 @@ test('annotatorLabels reads the state once; odd shapes do not throw', () => {
   assert.deepEqual([...R.annotatorLabels(null)], [])
 })
 
-test('rule 11: a hostile line, lineBy and annotator label stay plain strings', () => {
+test('a hostile line, lineBy and annotator label stay plain strings', () => {
   const evil = '<img src=x onerror=alert(1)>'
   const m = R.rowModel(row('x', { kind: 'mail', line: evil, lineBy: evil }), NOW, new Map([[evil, evil]]))
   assert.equal(m.preview, evil)

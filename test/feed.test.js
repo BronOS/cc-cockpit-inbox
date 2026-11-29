@@ -193,7 +193,7 @@ test('annotationOf: a good one; unknown fields dropped, who annotated is never r
   assert.deepEqual(annotationOf(good({ line: undefined, labels: undefined })).annotation, { source: 'bronos.mail', id: 'm1', rev: 'r1', labels: [] })
 })
 
-test('rule 4: annotationOf cuts strings at their caps and refuses a bad key, a non-object and a non-string rev whole', () => {
+test('annotationOf cuts strings at their caps and refuses a bad key, a non-object and a non-string rev whole', () => {
   const long = annotationOf(good({ line: `a\n\tb ${'x'.repeat(500)}` })).annotation
   assert.equal(long.line.length, ANN_CAPS.line)
   assert.ok(long.line.startsWith('a b x') && long.line.endsWith('…'), 'one line, cut at the end')
@@ -205,7 +205,7 @@ test('rule 4: annotationOf cuts strings at their caps and refuses a bad key, a n
   }
 })
 
-test('rule 4: hostile prototype keys reach nothing', () => {
+test('hostile prototype keys reach nothing', () => {
   const raw = JSON.parse('{"source":"bronos.mail","id":"m1","rev":"r1","__proto__":{"line":"injected","labels":["x"]},"constructor":{"prototype":{"polluted":true}}}')
   assert.deepEqual(annotationOf(raw).annotation, { source: 'bronos.mail', id: 'm1', rev: 'r1', labels: [] })
   const inherited = Object.create({ line: 'from the prototype', labels: ['p'] })
