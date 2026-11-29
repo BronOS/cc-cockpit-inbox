@@ -100,7 +100,7 @@ A source may let other plugins read an item's full text and pictures (Inbox neve
 does, see "The annotate contract"). Declared in `features()` as `'content'`, so no version bump.
 
 ```ts
-content(id) → Promise<FeedContent | null>   // null: not my item, signed out, busy, refused, failed, empty
+content(id) → Promise<FeedContent | null>   // null: "not now" (not my item, signed out, busy, backing off, failed)
 interface FeedContent {
   rev: string                                                          // the item's rev exactly as last told
   parts: { from?: string; time?: number; text: string; self?: true }[] // oldest first
@@ -112,15 +112,24 @@ interface FeedContent {
   `'content'` is left out of `features()` and `content` answers null; a change of the value forces a `sync`, and a
   caller reads `features()` again on each `sync` (a stale read costs one null). Plugins of a window share one host
   process, so this is the person's choice, not a boundary.
-- **Rev**: only for the rev the source last told; parts cover what that rev covers (nothing newer from others; the
-  person's own later replies stay). Otherwise null, and the next poll's `item` brings the new rev.
-- **Text**: each part capped by the source (Gmail a message 10,000; Jira the description 10,000, a comment 4,000; Chat
-  a message 2,500), `from` ≤ 120 (a display name, else the address); the oldest parts dropped whole until the total is
-  ≤ 50,000 characters, except the first (the opening message, the description). No text at all: null. `self: true`
-  marks the signed-in account's own messages.
-- **Pictures**: the newest message's only (Jira: the newest attachments), ≤ 4, each ≤ 716,800 bytes (700 KiB, the
-  sources' existing cap); `bytes` a copy (`new Uint8Array(buf)`: `structuredClone` of a pooled `Buffer` view copies
-  the whole pool); magic bytes checked against `mime` (a bad one dropped alone); remote images never fetched.
+- **Null and empty**: null means "not now" and the caller asks again later. An item with nothing to read (no
+  description and no comments, only deleted messages, an empty mail) answers `{ rev, parts: [] }` (pictures may still
+  come), and the caller uses the title and preview at once.
+- **Rev**: only for the rev the source last told. Messages after the rev's message are left out, except the person's
+  own later replies, which stay (Chat: the rev's message must be among those fetched). A thread longer than the
+  fetched page reads its opening message too, so the first part is the real opening. A source that cannot produce
+  content for that rev answers null, and the next poll's `item` brings the new rev.
+- **Text**: each part's `text` at most 10,000 characters (a source may cut lower: Jira's comments 4,000, Chat's
+  messages 2,500), `from` ≤ 120 (a display name, else the address); the oldest parts dropped whole until the total is
+  ≤ 50,000 characters, except the first (the opening message, the description). `self: true` marks the signed-in
+  account's own messages.
+- **Pictures**: those of the newest kept message not written by the person (Gmail: the newest message up to the rev
+  not from the account; Chat: the rev's message; Jira: the newest attachments); the person's own later replies stay
+  in the text only. ≤ 4, each ≤ 716,800 bytes (700 KiB, the sources' existing cap); `bytes` a copy (`new
+  Uint8Array(buf)`: `structuredClone` of a pooled `Buffer` view copies the whole pool). Both ends checked, by the
+  source and again by the caller: the magic bytes against `mime`, and the end (PNG the `IEND` chunk `49 45 4E 44 AE
+  42 60 82`, JPEG `FF D9`, GIF `3B`, WebP's RIFF size field equal to the length minus 8); a picture failing either
+  is dropped alone. Remote images are never fetched.
 - **Bounds**: one call at a time, 30 a minute, no queue (busy answers null at once); 20 s per call, pictures not
   fetched by then left out; a 429 answers null and sets a content-only "not before" (Retry-After, else 60 s), never the
   poll's backoff or the feed's state. Only the item's own text. Unlike `snapshot()`, it may call the source's API.
