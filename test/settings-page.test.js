@@ -562,3 +562,9 @@ test('logic.js and index.js share one global scope as classic scripts: no top-le
   assert.deepEqual([...a].filter((n) => b.has(n)), [])
 })
 
+test('an annotator line on the page: label, count, refusals and a failed snapshot; the note names no plugin', () => {
+  assert.deepEqual(L.annotatorRow({ pluginId: 'bronos.fm', label: 'Summary', count: 3 }), { label: 'Summary', id: 'bronos.fm', meta: '3 annotations', problem: false })
+  assert.deepEqual(L.annotatorRow({ pluginId: 'bronos.fm', label: 'Summary', count: 1, refused: 2, error: 'Summary: snapshot broke' }), { label: 'Summary', id: 'bronos.fm', meta: '1 annotation · 2 refused · Summary: snapshot broke', problem: true })
+  assert.deepEqual(L.annotatorRow({ pluginId: 'x.y', count: 'x', refused: -1 }), { label: 'x.y', id: 'x.y', meta: '0 annotations', problem: false })
+  assert.doesNotMatch(L.ANNOTATOR_NOTE, /\bfm\b|FM|Foundation|Apple/)
+})

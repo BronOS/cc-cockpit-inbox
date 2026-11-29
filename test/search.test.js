@@ -41,3 +41,14 @@ test('Done items are found and marked, live or stored-title only', () => {
   assert.deepEqual(r.map((x) => [x.id, x.done, x.item !== null]), [['a', true, true], ['gone', true, false]])
   assert.equal(search('other', items, done)[0].done, false)
 })
+
+test('A22: an annotator line on the merged item is searched (the host sets it only while it is current)', () => {
+  const { search: run } = require('../dist/lib/search')
+  const items = [
+    { source: 'p.mail', id: 'a', title: 'Re: keys', preview: 'Hi', labels: ['needs-reply'], line: 'Dana wants a confirmation' },
+    { source: 'p.mail', id: 'b', title: 'Other', preview: 'Hi', labels: [] },
+  ]
+  assert.deepEqual(run('confirmation', items).map((h) => h.id), ['a'])
+  assert.deepEqual(run('needs-reply', items).map((h) => h.id), ['a'])
+  assert.deepEqual(run('hi', items).map((h) => h.id), ['a', 'b'], 'the preview is still searched')
+})

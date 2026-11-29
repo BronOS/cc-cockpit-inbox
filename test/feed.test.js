@@ -178,3 +178,75 @@ test('actReplyOf: ok, failure message capped to one line of 300, junk is a failu
   assert.ok(!r.message.includes('\n'))
   for (const bad of [null, 'ok', { ok: 'yes' }, [], {}]) assert.equal(actReplyOf(bad).ok, false)
 })
+
+// ---- the annotate contract (inbox-annotate v1) ----
+
+const { ANN_CAPS, labelsOf, annotatorDescOf, annotationOf, annotationsOf, clearedOf } = require('../dist/lib/feed')
+const good = (o = {}) => ({ source: 'bronos.mail', id: 'm1', rev: 'r1', line: 'Dana wants a confirmation', labels: ['needs-reply'], ...o })
+
+test('annotationOf: a good one; unknown fields dropped, who annotated is never read from the data', () => {
+  assert.deepEqual(annotationOf({ ...good(), annotator: 'a.first', pluginId: 'a.first', html: '<b>x</b>' }), {
+    annotation: { source: 'bronos.mail', id: 'm1', rev: 'r1', line: 'Dana wants a confirmation', labels: ['needs-reply'] },
+    refused: 0,
+  })
+  // No line: labels only. No labels: an empty list.
+  assert.deepEqual(annotationOf(good({ line: undefined, labels: undefined })).annotation, { source: 'bronos.mail', id: 'm1', rev: 'r1', labels: [] })
+})
+
+test('rule 4: annotationOf cuts strings at their caps and refuses a bad key, a non-object and a non-string rev whole', () => {
+  const long = annotationOf(good({ line: `a\n\tb ${'x'.repeat(500)}` })).annotation
+  assert.equal(long.line.length, ANN_CAPS.line)
+  assert.ok(long.line.startsWith('a b x') && long.line.endsWith('…'), 'one line, cut at the end')
+  assert.deepEqual(annotationOf(good({ labels: ['a', 'b', 'c', 'd', 'e', 'f'] })).annotation.labels, ['a', 'b', 'c', 'd', 'e'], 'at most 5')
+  assert.deepEqual(annotationOf(good({ labels: ['A', 'a', 7, '', 'x'.repeat(60)] })).annotation.labels, ['A', `${'x'.repeat(CAPS.labelLen - 1)}…`], 'as source labels')
+  const bel = String.fromCharCode(7)
+  for (const bad of [null, 'x', [], 5, good({ id: '' }), good({ id: `a${bel}b` }), good({ id: 'x'.repeat(CAPS.id + 1) }), good({ source: 7 }), good({ rev: 7 }), good({ rev: '   ' }), good({ rev: undefined })]) {
+    assert.deepEqual(annotationOf(bad), { annotation: null, refused: 1 }, JSON.stringify(bad))
+  }
+})
+
+test('rule 4: hostile prototype keys reach nothing', () => {
+  const raw = JSON.parse('{"source":"bronos.mail","id":"m1","rev":"r1","__proto__":{"line":"injected","labels":["x"]},"constructor":{"prototype":{"polluted":true}}}')
+  assert.deepEqual(annotationOf(raw).annotation, { source: 'bronos.mail', id: 'm1', rev: 'r1', labels: [] })
+  const inherited = Object.create({ line: 'from the prototype', labels: ['p'] })
+  Object.assign(inherited, { source: 'bronos.mail', id: 'm1', rev: 'r1' })
+  assert.deepEqual(annotationOf(inherited).annotation, { source: 'bronos.mail', id: 'm1', rev: 'r1', labels: [] }, 'own properties only')
+  assert.equal({}.polluted, undefined)
+})
+
+test('the rev is read as the item rev is, so an exact echo always compares equal', () => {
+  const rev = `a  b\t${'x'.repeat(150)}`
+  assert.equal(annotationOf(good({ rev })).annotation.rev, itemOf({ id: 'm1', rev, title: 't', time: NOW, actions: [] }).item.rev)
+})
+
+test('annotationsOf: the first of a duplicate key wins, past 5,000 counted, junk refused, a malformed answer is null', () => {
+  const s = annotationsOf({ annotations: [good(), good({ line: 'second' }), 'junk', good({ id: 'm2' })] })
+  assert.deepEqual(s.annotations.map((a) => [a.id, a.line]), [['m1', 'Dana wants a confirmation'], ['m2', 'Dana wants a confirmation']])
+  assert.equal(s.refused, 2)
+  assert.equal(s.overCap, 0)
+  const big = annotationsOf({ annotations: Array.from({ length: ANN_CAPS.held + 3 }, (_, i) => good({ id: `m${i}` })) })
+  assert.equal(big.annotations.length, ANN_CAPS.held)
+  assert.equal(big.annotations.at(-1).id, `m${ANN_CAPS.held - 1}`, 'the first 5,000 stay')
+  assert.equal(big.overCap, 3)
+  for (const bad of [null, [], { annotations: 'x' }, { items: [] }]) assert.equal(annotationsOf(bad).annotations, null)
+  assert.deepEqual(annotationsOf({ annotations: [] }), { annotations: [], refused: 0, overCap: 0 }, 'an empty set is a real answer (Paused)')
+})
+
+test('clearedOf: 1-500 keys, bad ones refused, duplicates folded', () => {
+  const k = (id, source = 'bronos.mail') => ({ source, id })
+  assert.deepEqual(clearedOf({ keys: [k('m1'), k('m1'), k(''), 'x', k('m2', 5)] }), { keys: [k('m1')], refused: 3, overCap: 0 })
+  assert.deepEqual(clearedOf({ keys: [] }), { keys: [], refused: 1, overCap: 0 })
+  assert.deepEqual(clearedOf(null), { keys: [], refused: 1, overCap: 0 })
+  const many = clearedOf({ keys: Array.from({ length: 502 }, (_, i) => k(`m${i}`)) })
+  assert.equal(many.keys.length, ANN_CAPS.cleared)
+  assert.equal(many.overCap, 2)
+})
+
+test('annotatorDescOf: a label 1-24, else a name from the plugin id; labelsOf takes a cap', () => {
+  assert.deepEqual(annotatorDescOf({ label: 'Summary', badge: 'x' }, 'bronos.fm'), { label: 'Summary' })
+  assert.deepEqual(annotatorDescOf({ label: '' }, 'bronos.fm'), { label: 'fm' })
+  assert.deepEqual(annotatorDescOf(null, 'bronos.fm'), { label: 'fm' })
+  assert.equal(annotatorDescOf({ label: 'x'.repeat(40) }, 'p').label.length, CAPS.label)
+  assert.equal(labelsOf(Array.from({ length: 30 }, (_, i) => `l${i}`)).length, CAPS.labels, 'the feed default stays 20')
+  assert.equal(labelsOf(Array.from({ length: 30 }, (_, i) => `l${i}`), ANN_CAPS.merged).length, 25)
+})

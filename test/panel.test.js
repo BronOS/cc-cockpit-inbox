@@ -375,3 +375,51 @@ test('redraws wait while a mouse button is down, then run once after the click',
   later.shift()()
   assert.equal(draws, 2, 'a press with no request draws nothing')
 })
+
+// ---- an annotator's line (design-v2 "The annotate contract"; D4, A21, A24) ----
+
+const NAMES = new Map([['bronos.fm', 'Summary']])
+
+test('a line replaces the preview line; the hover names the annotator, then the raw preview', () => {
+  const m = R.rowModel(row('m1', { kind: 'mail', preview: 'Hi Oleg, following up on', line: 'Dana wants a confirmation', lineBy: 'bronos.fm' }), NOW, NAMES)
+  assert.equal(m.preview, 'Dana wants a confirmation')
+  assert.equal(m.lineTitle, 'Summary · line by bronos.fm\nHi Oleg, following up on')
+  // An annotator the state does not name (yet): its plugin id.
+  assert.equal(R.rowModel(row('m1', { kind: 'mail', line: 'x', lineBy: 'a.b' }), NOW, NAMES).lineTitle, 'a.b · line by a.b\nfirst line')
+  // No line: today's row, no hover on the preview.
+  const plain = R.rowModel(row('m1', { kind: 'mail' }), NOW, NAMES)
+  assert.equal(plain.preview, 'first line')
+  assert.equal(plain.lineTitle, '')
+  assert.deepEqual(R.rowModel(row('m1', { kind: 'mail' }), NOW), { ...plain })
+})
+
+test('A24: a chat row draws the line in place of the message; the head still reads the raw message', () => {
+  // A DM whose title is the message itself: the person is the sender, with or without a line.
+  const dm = (o) => row('c1', { kind: 'chat', to: 'direct', title: 'hey, are you there', preview: 'hey, are you there', ...o })
+  const before = R.rowModel(dm(), NOW, NAMES)
+  const after = R.rowModel(dm({ line: 'Ann asks if you are around', lineBy: 'bronos.fm' }), NOW, NAMES)
+  assert.deepEqual(after.head, before.head)
+  assert.equal(after.head.place, 'Ann Example')
+  assert.equal(after.message, 'Ann asks if you are around')
+  assert.equal(after.lineTitle, 'Summary · line by bronos.fm\nhey, are you there')
+  // A thread whose latest message is a reply: the thread name stays.
+  const thread = (o) => row('c2', { kind: 'chat', title: 'Release plan', preview: 'sounds good to me', place: { kind: 'channel', name: 'eng' }, ...o })
+  assert.deepEqual(R.rowModel(thread({ line: 'Bob agrees with the release plan', lineBy: 'bronos.fm' }), NOW, NAMES).head, R.rowModel(thread(), NOW, NAMES).head)
+})
+
+test('annotatorLabels reads the state once; odd shapes do not throw', () => {
+  assert.deepEqual([...R.annotatorLabels(stateOf({ annotators: [{ pluginId: 'bronos.fm', label: 'Summary' }, { pluginId: 'x.y' }, null, { label: 'no id' }] }))], [['bronos.fm', 'Summary'], ['x.y', 'x.y']])
+  assert.deepEqual([...R.annotatorLabels(stateOf())], [])
+  assert.deepEqual([...R.annotatorLabels(null)], [])
+})
+
+test('rule 11: a hostile line, lineBy and annotator label stay plain strings', () => {
+  const evil = '<img src=x onerror=alert(1)>'
+  const m = R.rowModel(row('x', { kind: 'mail', line: evil, lineBy: evil }), NOW, new Map([[evil, evil]]))
+  assert.equal(m.preview, evil)
+  assert.equal(m.lineTitle, `${evil} · line by ${evil}\nfirst line`)
+  const c = R.rowModel(row('x', { kind: 'chat', line: evil, lineBy: evil }), NOW, new Map([[evil, evil]]))
+  assert.equal(c.message, evil)
+  assert.doesNotThrow(() => R.rowModel(row('x', { line: 7, lineBy: {} }), NOW, NAMES))
+  assert.equal(R.rowModel(row('x', { kind: 'mail', line: 7 }), NOW, NAMES).preview, 'first line', 'a non-string line is no line')
+})
