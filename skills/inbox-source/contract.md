@@ -111,8 +111,9 @@ it; the annotator reads the feeds itself. An annotator provides `inbox-annotate`
 (one Annotation), `cleared` (`{ keys: { source, id }[] }`, 1-500) and `sync` (`{ annotations }`, the
 whole set). An Annotation is `{ source, id, rev, line?, labels? }`: `source` the feed's plugin id, `id`
 the item's id, `rev` the item's rev exactly as the feed sent it (shown only while it is the current
-rev), `line` at most 200 characters, `labels` at most 5, each 1-40. Inbox holds at most 5,000 per
-annotator and takes who annotated from the app, never from the data. The full text is in the Inbox
+rev), `line` at most 200 characters (bidi and zero-width characters are removed), `labels` at most 5,
+each 1-40 (one holding such a character is left out; only the first 50 entries are looked at). Inbox
+holds at most 5,000 per annotator and takes who annotated from the app, never from the data. The full text is in the Inbox
 plugin's `docs/design-v2.md`, "The annotate contract".
 
 ## The item

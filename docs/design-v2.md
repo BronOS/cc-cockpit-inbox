@@ -144,7 +144,12 @@ in the host, with no rate or size limit (it never leaves the host), so a 1000-it
   from it, so a provider cannot place items under another source.
 - **Missed events**: a provider that emits before Inbox subscribed is covered by `snapshot()` on join. While a
   `snapshot()` for a source is pending, Inbox buffers that source's events and applies them after the snapshot, so an
-  older snapshot never overwrites a newer `item`.
+  older snapshot never overwrites a newer `item`. Each event is checked before it is buffered: a refused one is only
+  counted, and a `sync` that replaces the list replaces what was buffered before it. Past 2,000 buffered events the
+  buffer is dropped and the snapshot asked again once at once, then after 5 s, doubling up to 5 minutes, so a provider
+  that floods every snapshot cannot keep Inbox asking in a loop. The annotators' store works the same way.
+- **Logs**: a provider's failed call (describe, snapshot, an action) is logged as a fixed category ("failed", "did not
+  answer in 10 s"), never with the provider's error text, which can hold mail text.
 - **Order**: events of one provider arrive in emit order (one realm). The last `item` for an id wins.
 - One small app addition, not required to work: the Plugins page warns on a collector when an enabled plugin provides
   the collected name at another major ("Gmail provides inbox-feed 1, Inbox reads 2: update Gmail"). Today
@@ -233,9 +238,13 @@ interface Annotation {
   `sync` over 5,000 keeps the first 5,000.
 - The whole annotation, line and labels, applies only while its `rev` is the item's current rev: after a new message
   the row shows its plain preview, and a rule on `needs-reply` no longer holds, until the new annotation comes.
-- Validation as for feed items: strings cut at their cap, labels as the source's; a bad key, a non-object or a
-  non-string rev refused whole; unknown fields dropped; a malformed `sync` keeps the set. Refusals are counted on the
-  annotator (the settings page's Annotators list) and warned at most once a minute per annotator. Drawn as text only.
+- Validation as for feed items: strings cut at their cap, labels as the source's (the first 50 entries looked at); a
+  bad key, a non-object or a non-string rev refused whole; unknown fields dropped; a malformed `sync` or `snapshot()`
+  answer keeps the set. A line loses bidi and zero-width characters (U+200B-200F, 202A-202E, 2060-2064, 2066-2069,
+  FEFF: one reversed the rest of the row) and a label holding one is left out (it would never match the rule naming
+  it). Refusals are counted on the annotator (the settings page's Annotators list, kept up to date while the page is
+  open); every warning about an annotator, of any kind, at most once a minute, with Inbox's own words: a failed
+  snapshot's error line too. Drawn as text only.
 - The merge (`build()`, `mergedOf`): per item, the first annotator by plugin id with a line at the current rev gives
   `line` and `lineBy`; labels of all current annotations join the source's (the source's first, de-duplicated, at
   most 25). The merged object is memoized per raw item, and `view.live` holds it, so placement, search, `why`, the
