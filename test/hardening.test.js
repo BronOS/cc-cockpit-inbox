@@ -1,6 +1,6 @@
 'use strict'
-// Hardening after the first Verify round (design-v2 "The annotate contract", "How it rides on the services
-// mechanism"): what a hostile or busy provider can make the stores do, and what reaches the log.
+// Hardening (design-v2 "The annotate contract", "How it rides on the services mechanism"): what a hostile
+// or busy provider can make the stores and the host do, and what reaches the log.
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { createAnnotations } = require('../dist/lib/annotations')
@@ -62,7 +62,7 @@ function flooding(ctx, pluginId, n, ev) {
 
 // ---- I1, I2: the annotate store's buffer while a snapshot is pending ----
 
-test('I1: an annotator that overflows the buffer during every snapshot gets one immediate retry, then a backoff', async () => {
+test('an annotator that overflows the buffer during every snapshot gets one immediate retry, then a backoff', async () => {
   const ctx = fakeCtx()
   const a = flooding(ctx, 'bronos.fm', MAX_BUFFER + 1, (i) => ['annotation', ann(`m${i}`)])
   ctx.addAnnotator('bronos.fm', a)
@@ -80,7 +80,7 @@ test('I1: an annotator that overflows the buffer during every snapshot gets one 
   assert.deepEqual(timers.delays(), [], 'dispose clears the retry')
 })
 
-test('I2: events are checked before they are buffered: junk does not fill the buffer, only the newest sync is kept', async () => {
+test('events are checked before they are buffered: junk does not fill the buffer, only the newest sync is kept', async () => {
   const ctx = fakeCtx()
   // 2,500 junk events and 2,500 syncs of one annotation each while the snapshot is pending.
   const junk = flooding(ctx, 'a.junk', MAX_BUFFER + 500, () => ['annotation', { not: 'an annotation' }])
@@ -98,7 +98,7 @@ test('I2: events are checked before they are buffered: junk does not fill the bu
   s.dispose()
 })
 
-// ---- I12: the same in Inbox's own feed store ----
+// ---- the same in Inbox's own feed store ----
 
 function feedStore(ctx, timers = fakeTimers()) {
   const warns = []
@@ -119,7 +119,7 @@ function floodingFeed(ctx, pluginId, n, ev) {
   return f
 }
 
-test('I12: a feed that overflows the buffer during every snapshot gets one immediate retry, then a backoff', async () => {
+test('a feed that overflows the buffer during every snapshot gets one immediate retry, then a backoff', async () => {
   const ctx = fakeCtx()
   const f = floodingFeed(ctx, 'bronos.mail', MAX_BUFFER + 1, (i) => ['item', item2(`m${i}`)])
   ctx.addProvider('bronos.mail', f)
@@ -132,7 +132,7 @@ test('I12: a feed that overflows the buffer during every snapshot gets one immed
   assert.deepEqual(timers.delays(), [])
 })
 
-test('I12: feed events are checked before buffering; a sync that replaces the set drops what was buffered before it', async () => {
+test('feed events are checked before buffering; a sync that replaces the set drops what was buffered before it', async () => {
   const ctx = fakeCtx()
   const junk = floodingFeed(ctx, 'a.junk', MAX_BUFFER + 500, () => ['item', { id: '' }])
   const syncs = floodingFeed(ctx, 'b.syncs', MAX_BUFFER + 500, (i) => ['sync', { items: [item2(`m${i}`)], state: 'ok', asOf: NOW }])
@@ -148,7 +148,7 @@ test('I12: feed events are checked before buffering; a sync that replaces the se
   s.dispose()
 })
 
-test('I12: a non-ok sync with no items keeps the list, so it does not drop the items buffered before it', async () => {
+test('a non-ok sync with no items keeps the list, so it does not drop the items buffered before it', async () => {
   const ctx = fakeCtx()
   const f = floodingFeed(ctx, 'bronos.mail', 2, (i) => (i === 0 ? ['item', item2('m1')] : ['sync', { items: [], state: 'signedOut', asOf: NOW }]))
   ctx.addProvider('bronos.mail', f)
@@ -160,9 +160,9 @@ test('I12: a non-ok sync with no items keeps the list, so it does not drop the i
   s.dispose()
 })
 
-// ---- I3: labelsOf bounds the entries it looks at ----
+// ---- labelsOf bounds the entries it looks at ----
 
-test('I3: labelsOf looks at a bounded number of entries, not 250,000 duplicates', () => {
+test('labelsOf looks at a bounded number of entries, not 250,000 duplicates', () => {
   let reads = 0
   const raw = new Proxy(Array.from({ length: 250000 }, () => 'dup'), {
     get(target, prop, recv) {
@@ -174,9 +174,9 @@ test('I3: labelsOf looks at a bounded number of entries, not 250,000 duplicates'
   assert.ok(reads <= 50, `examined ${reads}`)
 })
 
-// ---- I4: logs carry no text from another plugin ----
+// ---- logs carry no text from another plugin ----
 
-test('I4: a failing annotator puts no text of its own in the log, and its warnings are throttled on refresh too', async () => {
+test('a failing annotator puts no text of its own in the log, and its warnings are throttled on refresh too', async () => {
   const ctx = fakeCtx()
   const secret = 'Re: salary review for Dana'
   const a = fakeAnnotator({ label: 'Summary' }, [])
@@ -199,9 +199,9 @@ test('I4: a failing annotator puts no text of its own in the log, and its warnin
   s.dispose()
 })
 
-// ---- I5: a malformed snapshot answer is counted as refused ----
+// ---- a malformed snapshot answer is counted as refused ----
 
-test('I5: a malformed snapshot() answer is a refusal on the annotator, besides its error line', async () => {
+test('a malformed snapshot() answer is a refusal on the annotator, besides its error line', async () => {
   const ctx = fakeCtx()
   const a = fakeAnnotator({ label: 'Summary' }, [])
   a.answer = { items: [] }
@@ -226,7 +226,7 @@ function setup(o = {}) {
 }
 const rowOf = (ctx, id) => ctx.lastState().groups.flatMap((g) => g.rows).find((r) => r.id === id)
 
-test('I6: an open settings page hears of annotator changes', async () => {
+test('an open settings page hears of annotator changes', async () => {
   const a = fakeAnnotator({ label: 'Summary' }, [ann('m1'), ann('m2')])
   const release = a.hold()
   const { ctx, inbox } = setup({ feeds: { 'bronos.mail': fakeFeedV2(MAIL, [item2('m1')]) }, annotators: { 'bronos.fm': a } })
@@ -249,7 +249,7 @@ test('I6: an open settings page hears of annotator changes', async () => {
   inbox.dispose()
 })
 
-test('I8: an annotate set that throws when subscribed does not stop the feeds', async () => {
+test('an annotate set that throws when subscribed does not stop the feeds', async () => {
   const { ctx, inbox } = setup({ ctxOpts: { brokenAnnotate: true }, feeds: { 'bronos.mail': fakeFeedV2(MAIL, [item2('m1')]) } })
   await inbox.first
   await settle()
@@ -258,7 +258,7 @@ test('I8: an annotate set that throws when subscribed does not stop the feeds', 
   inbox.dispose()
 })
 
-test('I11: Refresh publishes the feeds without waiting for a slow annotator', async () => {
+test('Refresh publishes the feeds without waiting for a slow annotator', async () => {
   const mail = fakeFeedV2(MAIL, [item2('m1')])
   const a = fakeAnnotator({ label: 'Summary' }, [])
   const { ctx, inbox } = setup({ feeds: { 'bronos.mail': mail }, annotators: { 'bronos.fm': a } })
@@ -275,9 +275,9 @@ test('I11: Refresh publishes the feeds without waiting for a slow annotator', as
   inbox.dispose()
 })
 
-// ---- I10: bidi and zero-width characters ----
+// ---- bidi and zero-width characters ----
 
-test('I10: an annotation line loses bidi and zero-width characters; a label holding one is refused', () => {
+test('an annotation line loses bidi and zero-width characters; a label holding one is refused', () => {
   const rlo = String.fromCharCode(0x202e)
   const zw = String.fromCharCode(0x200b)
   const iso = String.fromCharCode(0x2067)
