@@ -63,6 +63,11 @@
       .inbox-row .cc-row-meta > :first-child::before { content: none; }
       .inbox-row .cc-row-meta .reason { color: var(--cc-fg-subtle); }
       .inbox-row .preview { overflow: hidden; font-size: var(--cc-text-s); text-overflow: ellipsis; white-space: nowrap; }
+      /* An annotator's summary: the row's main text, up to 2 lines, led by a teal ✦; the source's own text under it, one dim line. */
+      .inbox-row .sum { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; font-size: 12px; line-height: 1.4; font-weight: 400; color: var(--cc-fg); }
+      .inbox-row .mk { margin-right: 4px; font-size: 11px; color: var(--cc-project-teal); }
+      .inbox-row .orig { overflow: hidden; font-size: var(--cc-text-s); color: var(--cc-fg-subtle); text-overflow: ellipsis; white-space: nowrap; }
+      .inbox-row .orig::before { content: '↳ '; }
       .inbox-row .labels { display: flex; flex-wrap: wrap; gap: var(--cc-space-1); margin-top: 2px; }
       .inbox-row .labels .cc-chip { height: 18px; cursor: default; }
       /* The actions over the row's right end (they would take the title's room in the flow), on the

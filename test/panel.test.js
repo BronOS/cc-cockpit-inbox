@@ -380,28 +380,35 @@ test('redraws wait while a mouse button is down, then run once after the click',
 
 const NAMES = new Map([['bronos.fm', 'Summary']])
 
-test('a line replaces the preview line; the hover names the annotator, then the raw preview', () => {
+test("a line is the row's summary, the source's preview its original; the marker names the annotator", () => {
   const m = R.rowModel(row('m1', { kind: 'mail', preview: 'Hi Oleg, following up on', line: 'Dana wants a confirmation', lineBy: 'bronos.fm' }), NOW, NAMES)
-  assert.equal(m.preview, 'Dana wants a confirmation')
-  assert.equal(m.lineTitle, 'Summary · line by bronos.fm\nHi Oleg, following up on')
-  // An annotator the state does not name (yet): its plugin id.
-  assert.equal(R.rowModel(row('m1', { kind: 'mail', line: 'x', lineBy: 'a.b' }), NOW, NAMES).lineTitle, 'a.b · line by a.b\nfirst line')
-  // No line: today's row, no hover on the preview.
+  assert.equal(m.summary, 'Dana wants a confirmation')
+  assert.equal(m.summaryTitle, 'Summary by Summary (bronos.fm)')
+  assert.equal(m.original, 'Hi Oleg, following up on')
+  assert.equal(m.preview, '', 'the preview slot is not drawn: the original is')
+  assert.equal(m.lineTitle, undefined, 'no row-wide hover with the raw preview')
+  // An annotator the state does not name (yet): its plugin id, once.
+  assert.equal(R.rowModel(row('m1', { kind: 'mail', line: 'x', lineBy: 'a.b' }), NOW, NAMES).summaryTitle, 'Summary by a.b')
+  // A summary with no preview under it: no original line.
+  assert.equal(R.rowModel(row('m1', { kind: 'mail', preview: '', line: 'x', lineBy: 'bronos.fm' }), NOW, NAMES).original, '')
+  // No line: today's row, no summary, no original.
   const plain = R.rowModel(row('m1', { kind: 'mail' }), NOW, NAMES)
   assert.equal(plain.preview, 'first line')
-  assert.equal(plain.lineTitle, '')
+  assert.deepEqual([plain.summary, plain.summaryTitle, plain.original], ['', '', ''])
   assert.deepEqual(R.rowModel(row('m1', { kind: 'mail' }), NOW), { ...plain })
 })
 
-test('a chat row draws the line in place of the message; the head still reads the raw message', () => {
+test("a chat row: the summary in place of the message, the message as the original; the head still reads the raw message", () => {
   // A DM whose title is the message itself: the person is the sender, with or without a line.
   const dm = (o) => row('c1', { kind: 'chat', to: 'direct', title: 'hey, are you there', preview: 'hey, are you there', ...o })
   const before = R.rowModel(dm(), NOW, NAMES)
   const after = R.rowModel(dm({ line: 'Ann asks if you are around', lineBy: 'bronos.fm' }), NOW, NAMES)
   assert.deepEqual(after.head, before.head)
   assert.equal(after.head.place, 'Ann Example')
-  assert.equal(after.message, 'Ann asks if you are around')
-  assert.equal(after.lineTitle, 'Summary · line by bronos.fm\nhey, are you there')
+  assert.equal(before.message, 'hey, are you there')
+  assert.equal(after.message, '', 'the message slot is not drawn')
+  assert.equal(after.summary, 'Ann asks if you are around')
+  assert.equal(after.original, 'hey, are you there')
   // A thread whose latest message is a reply: the thread name stays.
   const thread = (o) => row('c2', { kind: 'chat', title: 'Release plan', preview: 'sounds good to me', place: { kind: 'channel', name: 'eng' }, ...o })
   assert.deepEqual(R.rowModel(thread({ line: 'Bob agrees with the release plan', lineBy: 'bronos.fm' }), NOW, NAMES).head, R.rowModel(thread(), NOW, NAMES).head)
@@ -416,10 +423,26 @@ test('annotatorLabels reads the state once; odd shapes do not throw', () => {
 test('a hostile line, lineBy and annotator label stay plain strings', () => {
   const evil = '<img src=x onerror=alert(1)>'
   const m = R.rowModel(row('x', { kind: 'mail', line: evil, lineBy: evil }), NOW, new Map([[evil, evil]]))
-  assert.equal(m.preview, evil)
-  assert.equal(m.lineTitle, `${evil} · line by ${evil}\nfirst line`)
+  assert.equal(m.summary, evil)
+  assert.equal(m.summaryTitle, `Summary by ${evil}`)
   const c = R.rowModel(row('x', { kind: 'chat', line: evil, lineBy: evil }), NOW, new Map([[evil, evil]]))
-  assert.equal(c.message, evil)
+  assert.equal(c.summary, evil)
   assert.doesNotThrow(() => R.rowModel(row('x', { line: 7, lineBy: {} }), NOW, NAMES))
-  assert.equal(R.rowModel(row('x', { kind: 'mail', line: 7 }), NOW, NAMES).preview, 'first line', 'a non-string line is no line')
+  const n = R.rowModel(row('x', { kind: 'mail', line: 7 }), NOW, NAMES)
+  assert.deepEqual([n.preview, n.summary], ['first line', ''], 'a non-string line is no line')
+})
+
+test('the page draws a summary as the main text with a teal marker, the original as one dim line', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'panels', 'main.html'), 'utf8')
+  const rule = (sel) => (html.match(new RegExp(`\\.inbox-row ${sel.replace('.', '\\.')} \\{([^}]*)\\}`)) || [])[1] || ''
+  assert.match(rule('.sum'), /-webkit-line-clamp: 2/)
+  assert.match(rule('.sum'), /color: var\(--cc-fg\)/)
+  assert.match(rule('.sum'), /font-size: 12px/)
+  assert.match(rule('.mk'), /color: var\(--cc-project-teal\)/)
+  assert.match(rule('.orig'), /color: var\(--cc-fg-subtle\)/)
+  assert.match(rule('.orig'), /white-space: nowrap/)
+  assert.match(rule('.orig'), /text-overflow: ellipsis/)
+  const js = fs.readFileSync(path.join(__dirname, '..', 'panels', 'main.js'), 'utf8')
+  assert.match(js, /text: '✦', title: m\.summaryTitle/)
+  assert.ok(!js.includes('lineTitle'), 'no row-wide hover with the raw preview')
 })
