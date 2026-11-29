@@ -37,7 +37,7 @@ const { createSources } = require('./lib/sources')
 const { createAnnotations } = require('./lib/annotations')
 const { createJev } = require('./lib/jev')
 const { createState, untilOf } = require('./lib/state')
-const { isObj, why, withTimeout, keyOf, SNOOZE_CHOICES, DEFAULT_TIMES } = require('./lib/util')
+const { isObj, why, withTimeout, failureOf, keyOf, SNOOZE_CHOICES, DEFAULT_TIMES } = require('./lib/util')
 const { placeItem, traceItem, checkRule, byTime, REST, FIELDS, KINDS, TO, MAX_IN, MAX_VALUE, MAX_MINUTES } = require('./lib/rules')
 const { search } = require('./lib/search')
 const S = require('./lib/settings')
@@ -798,7 +798,16 @@ function createInbox(ctx, opts = {}) {
     // the source's toolbar buttons run in its own host, so the source keeps it in the overlay's type data.
     // A source that predates it ignores the third argument and keeps closing on Done only.
     const opts = action === 'open' ? [{ closeOnAction: settings.closeOnAction }] : []
-    const reply = actReplyOf(await call(handle.act(it.id, action, ...opts), `${label} ${action}`))
+    let answer
+    try {
+      answer = await call(handle.act(it.id, action, ...opts), `${label} ${action}`)
+    } catch (e) {
+      // The log gets a fixed category: a source's error text can hold mail text. The person's notice
+      // (the caller's) still shows it, as text.
+      ctx.log.warn(`${action}: ${label} ${action} ${failureOf(e, callMs)}`)
+      throw Object.assign(new Error(why(e)), { logged: true })
+    }
+    const reply = actReplyOf(answer)
     if (endsMark && reply.ok) await state.restore(it.source, it.id)
     if (action === 'open') schedulePublish()
     return { ...reply, label: a.label }
@@ -867,7 +876,7 @@ function createInbox(ctx, opts = {}) {
     try {
       await act(m)
     } catch (e) {
-      ctx.log.warn(`${m.type}: ${why(e)}`)
+      if (!e || e.logged !== true) ctx.log.warn(`${m.type}: ${why(e)}`)
       notice(`${ACTION_NAMES[m.type] || 'That'} failed: ${why(e)}`)
     }
   }

@@ -85,8 +85,7 @@ function createAnnotations(set, opts = {}) {
       loaded: false,
       refused: 0,
       overCap: 0,
-      /** kind of warning -> when it was last logged (each kind at most once a minute) */
-      warnAt: new Map(),
+      warnAt: -Infinity,
       buffer: null,
       overflow: false,
       /** refusals counted while a snapshot was pending, added once it is applied */
@@ -106,11 +105,11 @@ function createAnnotations(set, opts = {}) {
 
   const live = (r) => !disposed && annotators.get(r.pluginId) === r
 
-  /** One warning of a kind about an annotator a minute at most; the text is ours, never the provider's. */
-  function warn(r, kind, text) {
+  /** One warning about an annotator a minute at most, of any kind; the text is ours, never the provider's. */
+  function warn(r, text) {
     const t = now()
-    if (t - (r.warnAt.get(kind) ?? -Infinity) < WARN_EVERY_MS) return
-    r.warnAt.set(kind, t)
+    if (t - r.warnAt < WARN_EVERY_MS) return
+    r.warnAt = t
     log.warn(`annotator ${r.pluginId}: ${text}`)
   }
 
@@ -118,7 +117,7 @@ function createAnnotations(set, opts = {}) {
   function refuse(r, n, what) {
     if (!n) return
     r.refused += n
-    warn(r, 'refused', `${what} refused (${r.refused} since its last full set)`)
+    warn(r, `${what} refused (${r.refused} since its last full set)`)
   }
 
   function describeRecord(r) {
@@ -133,7 +132,7 @@ function createAnnotations(set, opts = {}) {
       },
       (e) => {
         r.describing = null
-        if (live(r)) warn(r, 'describe', `describe ${failureOf(e, callMs)}`)
+        if (live(r)) warn(r, `describe ${failureOf(e, callMs)}`)
       }
     )
     return r.describing
@@ -235,19 +234,22 @@ function createAnnotations(set, opts = {}) {
       let failed = null
       try {
         answer = annotationsOf(await withTimeout(r.handle.snapshot(), callMs, `${pluginId} snapshot`))
-        if (!answer.annotations) failed = 'answered something Inbox cannot read'
       } catch (e) {
         failed = failureOf(e, callMs)
       }
       await describing
       if (!live(r)) return
       const keys = new Set()
-      if (!failed) replaceAll(r, answer, keys)
-      else {
+      if (!failed && answer.annotations) replaceAll(r, answer, keys)
+      else if (!failed) {
+        // An answer Inbox cannot read is a refusal, as a malformed sync is: counted, the set kept. The
+        // annotator did answer, so it is no longer loading and no longer failing.
+        r.loaded = true
+        r.error = null
+        refuse(r, 1, 'a snapshot answer')
+      } else {
         r.error = `${r.desc.label}: snapshot ${failed}`
-        // A malformed answer is also a refusal (counted with the rest on the settings page).
-        if (answer) r.refused++
-        warn(r, 'snapshot', `snapshot ${failed}`)
+        warn(r, `snapshot ${failed}`)
       }
       const buffered = r.buffer
       const again = r.overflow
@@ -269,7 +271,7 @@ function createAnnotations(set, opts = {}) {
         // It flooded the buffer again: ask later, each time later (bounded), events applied live meanwhile.
         const delay = Math.min(MAX_RETRY_MS, RETRY_MS * 2 ** (r.retries - 1))
         r.retries++
-        warn(r, 'overflow', 'too many events while its snapshot was pending; asked again later')
+        warn(r, 'too many events while its snapshot was pending; asked again later')
         r.retryTimer = timers.set(() => {
           r.retryTimer = null
           if (live(r)) void snapshot(pluginId)
@@ -311,7 +313,8 @@ function createAnnotations(set, opts = {}) {
     }
     const keys = new Set()
     applyChecked(r, c, keys)
-    if (keys.size) changed(keys)
+    // A refusal moves no item but changes the annotator's count, which an open settings page shows.
+    if (keys.size || c.refused) changed(keys)
   }
 
   function providers() {

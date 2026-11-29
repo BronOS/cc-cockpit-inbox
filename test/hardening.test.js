@@ -195,23 +195,39 @@ test('a failing annotator puts no text of its own in the log, and its warnings a
   assert.ok(warns.length > 0)
   assert.ok(warns.every((w) => !w.includes('salary')), warns.join(' | '))
   assert.ok(!(s.list()[0].error || '').includes('salary'), 'nor on the settings page')
-  assert.equal(warns.filter((w) => /snapshot/.test(w)).length, 1, 'one snapshot warning a minute, refreshes included')
+  assert.equal(warns.length, 1, 'one warning a minute per annotator, describe, snapshot and refreshes together')
   s.dispose()
 })
 
 // ---- a malformed snapshot answer is counted as refused ----
 
-test('a malformed snapshot() answer is a refusal on the annotator, besides its error line', async () => {
+test('a malformed snapshot() answer is a refusal, as a malformed sync is: counted, the set kept, no error line', async () => {
   const ctx = fakeCtx()
-  const a = fakeAnnotator({ label: 'Summary' }, [])
-  a.answer = { items: [] }
+  const a = fakeAnnotator({ label: 'Summary' }, [ann('m1')])
   ctx.addAnnotator('bronos.fm', a)
   const { s } = annStore(ctx)
   await s.start()
   await settle()
+  a.answer = { items: [] }
+  await s.refresh()
+  await settle()
   const v = s.list()[0]
   assert.equal(v.refused, 1)
-  assert.match(v.error, /^Summary: /)
+  assert.equal(v.count, 1, 'the set it had is kept')
+  assert.equal(v.error, null, 'a refusal, not a failure')
+  assert.equal(v.loaded, true)
+  s.dispose()
+})
+
+test('a first snapshot answer that is malformed still ends the loading state', async () => {
+  const ctx = fakeCtx()
+  const a = fakeAnnotator({ label: 'Summary' }, [])
+  a.answer = 'nonsense'
+  ctx.addAnnotator('bronos.fm', a)
+  const { s } = annStore(ctx)
+  await s.start()
+  await settle()
+  assert.deepEqual([s.list()[0].refused, s.list()[0].loaded, s.list()[0].error], [1, true, null])
   s.dispose()
 })
 
@@ -242,10 +258,19 @@ test('an open settings page hears of annotator changes', async () => {
   ctx.emitAnnotate('bronos.fm', 'annotation', ann('m1'))
   await settle()
   assert.equal(page.posts.length, sent, 'nothing new for the page: nothing sent')
+  ctx.emitAnnotate('bronos.fm', 'annotation', { junk: true })
+  await settle()
+  assert.deepEqual(page.last('settings').annotators.map((x) => x.refused), [1], 'a refused event reaches the page')
+  ctx.removeAnnotator('bronos.fm')
+  await settle()
+  assert.deepEqual(page.last('settings').annotators, [], 'so does an annotator leaving')
+  ctx.addAnnotator('bronos.fm', fakeAnnotator({ label: 'Summary' }, []))
+  await settle()
+  const before = page.posts.length
   page.close()
   ctx.emitAnnotate('bronos.fm', 'annotation', ann('m3'))
   await settle()
-  assert.equal(page.posts.length, sent, 'a closed page gets nothing')
+  assert.equal(page.posts.length, before, 'a closed page gets nothing')
   inbox.dispose()
 })
 
@@ -284,4 +309,22 @@ test('an annotation line loses bidi and zero-width characters; a label holding o
   const a = annotationOf(ann('m1', { line: `Pay ${rlo}gnirts${iso} now${zw}`, labels: [`needs${zw}-reply`, 'ok', `${rlo}x`] })).annotation
   assert.equal(a.line, 'Pay gnirts now')
   assert.deepEqual(a.labels, ['ok'])
+})
+
+// ---- a source's action: its error text reaches the person's notice, never the log ----
+
+test("a source's failing action logs a fixed category, not the source's error text", async () => {
+  const mail = fakeFeedV2(MAIL, [item2('m1', { actions: [{ id: 'open', label: 'Open' }] })])
+  const { ctx, inbox } = setup({ feeds: { 'bronos.mail': mail } })
+  await inbox.first
+  await settle()
+  mail.throwOn = 'act'
+  mail.throwMessage = 'Re: salary review for Dana'
+  await ctx.sendPanel({ type: 'open', key: rowOf(ctx, 'm1').key })
+  await settle()
+  assert.match(ctx.posts.at(-1).text, /^Open failed: /, 'the person still hears of it')
+  const logged = ctx.logs.map((l) => l[1]).join(' | ')
+  assert.ok(!logged.includes('salary'), logged)
+  assert.match(logged, /open: Mail open failed/)
+  inbox.dispose()
 })
