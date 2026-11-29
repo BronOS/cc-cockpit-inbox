@@ -60,7 +60,7 @@ function flooding(ctx, pluginId, n, ev) {
   return a
 }
 
-// ---- I1, I2: the annotate store's buffer while a snapshot is pending ----
+// ---- the annotate store's buffer while a snapshot is pending ----
 
 test('an annotator that overflows the buffer during every snapshot gets one immediate retry, then a backoff', async () => {
   const ctx = fakeCtx()
@@ -215,7 +215,7 @@ test('a malformed snapshot() answer is a refusal on the annotator, besides its e
   s.dispose()
 })
 
-// ---- I6, I8, I11: the host ----
+// ---- the host ----
 
 function setup(o = {}) {
   const ctx = o.ctx || fakeCtx(o.ctxOpts)
