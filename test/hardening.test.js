@@ -41,8 +41,9 @@ function annStore(ctx, o = {}) {
   const warns = []
   const timers = o.timers || fakeTimers()
   const t = { now: NOW }
-  const s = createAnnotations(ctx.services.useAll('inbox-annotate'), { log: { warn: (m) => warns.push(m) }, callMs: 200, now: () => t.now, timers })
-  return { s, warns, timers, t }
+  const changes = []
+  const s = createAnnotations(ctx.services.useAll('inbox-annotate'), { log: { warn: (m) => warns.push(m) }, onChange: (keys) => changes.push(keys), callMs: 200, now: () => t.now, timers })
+  return { s, warns, timers, t, changes }
 }
 
 /** An annotator whose every snapshot() first emits `n` events (made by `ev(i)`) and lets them land. */
@@ -325,6 +326,39 @@ test("a source's failing action logs a fixed category, not the source's error te
   assert.match(ctx.posts.at(-1).text, /^Open failed: /, 'the person still hears of it')
   const logged = ctx.logs.map((l) => l[1]).join(' | ')
   assert.ok(!logged.includes('salary'), logged)
-  assert.match(logged, /open: Mail open failed/)
+  assert.match(logged, /open: bronos\.mail open failed/, "named by plugin id: a source's label is its own text too")
+  assert.ok(!logged.includes('Mail open'), logged)
   inbox.dispose()
+})
+
+test('a valid sync that changes only the refused or over-cap counts still notifies (an open settings page shows them)', async () => {
+  const ctx = fakeCtx()
+  ctx.addAnnotator('bronos.fm', fakeAnnotator({ label: 'Summary' }, [ann('m1')]))
+  const { s, changes } = annStore(ctx)
+  await s.start()
+  await settle()
+  changes.length = 0
+  ctx.emitAnnotate('bronos.fm', 'sync', { annotations: [ann('m1'), { junk: true }] })
+  await settle()
+  assert.equal(s.list()[0].refused, 1)
+  assert.equal(changes.length, 1, 'the count moved: notified')
+  ctx.emitAnnotate('bronos.fm', 'sync', { annotations: [ann('m1')] })
+  await settle()
+  assert.equal(s.list()[0].refused, 0)
+  assert.equal(changes.length, 2, 'back to 0: notified')
+  ctx.emitAnnotate('bronos.fm', 'sync', { annotations: [ann('m1')] })
+  await settle()
+  assert.equal(changes.length, 2, 'nothing moved: no notice')
+  s.dispose()
+})
+
+test('a refusal buffered before a sync that resets the counts is not added back after it', async () => {
+  const ctx = fakeCtx()
+  const f = floodingFeed(ctx, 'bronos.mail', 2, (i) => (i === 0 ? ['item', { id: '' }] : ['sync', { items: [], state: 'signedOut', asOf: NOW }]))
+  ctx.addProvider('bronos.mail', f)
+  const { s } = feedStore(ctx)
+  await s.start()
+  await settle()
+  assert.equal(s.get('bronos.mail').refused, 0, "the sync's counts are the latest")
+  s.dispose()
 })

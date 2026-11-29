@@ -804,7 +804,8 @@ function createInbox(ctx, opts = {}) {
     } catch (e) {
       // The log gets a fixed category: a source's error text can hold mail text. The person's notice
       // (the caller's) still shows it, as text.
-      ctx.log.warn(`${action}: ${label} ${action} ${failureOf(e, callMs)}`)
+      // By plugin id: the source's label is its own text too.
+      ctx.log.warn(`${action}: ${it.source} ${action} ${failureOf(e, callMs)}`)
       throw Object.assign(new Error(why(e)), { logged: true })
     }
     const reply = actReplyOf(answer)

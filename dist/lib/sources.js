@@ -249,6 +249,8 @@ function createSources(set, opts = {}) {
       r.bufferedRefused += c.refused
       if (!c.value) return
       const held = { ...c, refused: 0 }
+      // Every sync sets the counts (applySync), so refusals buffered before it are not added after it.
+      if (c.event === 'sync') r.bufferedRefused = 0
       if (c.event === 'sync' && replacesSet(c.value)) {
         // The whole list replaced: everything buffered before it is moot, an overflow's dropped events too.
         r.buffer = [held]

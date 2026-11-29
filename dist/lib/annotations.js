@@ -312,9 +312,10 @@ function createAnnotations(set, opts = {}) {
       return
     }
     const keys = new Set()
+    const counts = r.refused + ':' + r.overCap
     applyChecked(r, c, keys)
-    // A refusal moves no item but changes the annotator's count, which an open settings page shows.
-    if (keys.size || c.refused) changed(keys)
+    // A refusal or a sync's new counts move no item but change what an open settings page shows.
+    if (keys.size || counts !== r.refused + ':' + r.overCap) changed(keys)
   }
 
   function providers() {
