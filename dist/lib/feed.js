@@ -199,7 +199,7 @@ function actReplyOf(raw) {
 }
 
 /**
- * `features()`'s answer as a set of plain one-line strings (feed v2 defines no names, so later additions
+ * `features()`'s answer as a set of plain one-line strings (feed v2 defines `'content'`; later additions
  * pass through): each at most 40 characters, at most 32 of them.
  */
 function featuresOf(raw) {
