@@ -13,6 +13,12 @@
 //   a source's snapshot is pending its events are buffered and applied after it, in emit order, so an
 //   older snapshot never overwrites a newer `item`. A throwing or late snapshot is that source's error
 //   line only; the buffered events are still applied (they are newer than anything Inbox has).
+// - Buffered events are checked first and only what they carry is held: a refused one is a count, and a
+//   `sync` that replaces the set replaces everything buffered before it. Past MAX_BUFFER the buffer is
+//   dropped and the snapshot asked again once at once, then with a growing delay, so a provider that
+//   floods every snapshot cannot keep Inbox asking in a loop.
+// - The log names a fixed category for a failed call, never the provider's error text (it can hold mail
+//   text); the source's line in the panel still shows it, as text.
 // - `item` replaces the whole item, `gone` removes ids, `sync` replaces the set. A non-ok `sync`
 //   (signedOut, error) keeps the last list, marked stale, with its message.
 // - Everything coming in is checked by `feed.js` (`itemOf`, `goneOf`, `syncOf`); what they refuse
@@ -20,7 +26,7 @@
 // Nothing here throws on a hostile provider: a bad answer is a state on that source.
 
 const { CAPS, describeOf, featuresOf, itemOf, goneOf, syncOf } = require('./feed')
-const { why, withTimeout } = require('./util')
+const { why, withTimeout, failureOf } = require('./util')
 
 const CALL_MS = 10000
 // Events buffered for one source while its snapshot is pending. A provider that emits past this
@@ -28,16 +34,21 @@ const CALL_MS = 10000
 // second snapshot is newer than every dropped event, so nothing is lost).
 const MAX_BUFFER = 2000
 const EVENTS = ['item', 'gone', 'sync']
+// After the one immediate retry of an overflowed snapshot: 5 s, doubling, at most 5 minutes.
+const RETRY_MS = 5000
+const MAX_RETRY_MS = 5 * 60000
 
 /**
  * The store over `set` (`ctx.services.useAll('inbox-feed')`). `opts`: `log` ({ warn }), `onChange(pluginId)`
  * (after any change to a source: an event applied, a snapshot or describe answered, a source left), `callMs`
- * (per-call limit, default 10 s). Call `start()` once; `dispose()` unsubscribes.
+ * (per-call limit, default 10 s), `timers` (`{ set(fn, ms), clear(t) }`, the overflow retry). Call `start()`
+ * once; `dispose()` unsubscribes.
  */
 function createSources(set, opts = {}) {
   const log = opts.log || { warn() {} }
   const onChange = opts.onChange || (() => {})
   const callMs = opts.callMs ?? CALL_MS
+  const timers = opts.timers || { set: (fn, ms) => setTimeout(fn, ms), clear: (t) => clearTimeout(t) }
   /** pluginId -> record (see `newRecord`) */
   const sources = new Map()
   const disposers = []
@@ -72,8 +83,18 @@ function createSources(set, opts = {}) {
       /** null when no snapshot is pending, else the events that came meanwhile */
       buffer: null,
       overflow: false,
+      /** refusals counted while a snapshot was pending, added once it is applied */
+      bufferedRefused: 0,
       pending: null,
+      retries: 0,
+      retryTimer: null,
     }
+  }
+
+  function stopRetry(r) {
+    if (r.retryTimer === null) return
+    timers.clear(r.retryTimer)
+    r.retryTimer = null
   }
 
   const live = (r) => !disposed && sources.get(r.pluginId) === r
@@ -95,7 +116,7 @@ function createSources(set, opts = {}) {
       },
       (e) => {
         r.describing = null
-        if (live(r)) log.warn(`source ${r.pluginId} describe: ${why(e)}`)
+        if (live(r)) log.warn(`source ${r.pluginId} describe: ${failureOf(e, callMs)}`)
       }
     )
     return r.describing
@@ -125,22 +146,33 @@ function createSources(set, opts = {}) {
     r.error = null
   }
 
-  /** One event's raw data applied to the record (the record has no snapshot pending). */
-  function applyEvent(r, event, data) {
+  /** One event's raw data, checked: `{ event, value, refused }` (`value` null when nothing applies). */
+  function check(event, data) {
     if (event === 'item') {
       const { item, refused } = itemOf(data)
-      r.refused += refused
-      if (!item) return
-      r.items.set(item.id, { ...item, source: r.pluginId })
-      capItems(r)
-    } else if (event === 'gone') {
+      return { event, value: item, refused }
+    }
+    if (event === 'gone') {
       const g = goneOf(data)
       // Ids past the 500 of one event are not applied: refused, like any part of an event Inbox cannot use.
-      r.refused += g.refused + g.overCap
-      for (const id of g.ids) r.items.delete(id)
-    } else if (event === 'sync') {
-      applySync(r, syncOf(data))
+      return { event, value: g.ids.length ? g.ids : null, refused: g.refused + g.overCap }
     }
+    return { event, value: syncOf(data), refused: 0 }
+  }
+
+  /** Does this checked sync replace the item list? (A non-ok one with no items keeps the list.) */
+  const replacesSet = (s) => s.state === 'ok' || s.items.length > 0
+
+  /** One checked event applied to the record (the record has no snapshot pending). */
+  function applyChecked(r, c) {
+    r.refused += c.refused
+    if (!c.value) return
+    if (c.event === 'item') {
+      r.items.set(c.value.id, { ...c.value, source: r.pluginId })
+      capItems(r)
+    } else if (c.event === 'gone') {
+      for (const id of c.value) r.items.delete(id)
+    } else applySync(r, c.value)
   }
 
   /**
@@ -151,8 +183,10 @@ function createSources(set, opts = {}) {
     const r = sources.get(pluginId)
     if (!r || disposed) return Promise.resolve()
     if (r.pending) return r.pending
+    stopRetry(r)
     r.buffer = []
     r.overflow = false
+    r.bufferedRefused = 0
     const describing = describeRecord(r)
     r.pending = (async () => {
       let answer
@@ -168,15 +202,32 @@ function createSources(set, opts = {}) {
       if (answer) applySync(r, answer)
       else {
         r.error = `${r.desc.label}: ${why(failed)}`
-        log.warn(`source ${pluginId} snapshot: ${why(failed)}`)
+        log.warn(`source ${pluginId} snapshot: ${failureOf(failed, callMs)}`)
       }
       const buffered = r.buffer
       const again = r.overflow
+      const refusedMeanwhile = r.bufferedRefused
       r.buffer = null
       r.pending = null
-      for (const [event, data] of buffered) applyEvent(r, event, data)
+      r.bufferedRefused = 0
+      for (const c of buffered) applyChecked(r, c)
+      r.refused += refusedMeanwhile
       changed(pluginId)
-      if (again) await snapshot(pluginId)
+      if (!again) r.retries = 0
+      else if (r.retries === 0) {
+        // Once at once: the second snapshot is newer than every dropped event.
+        r.retries = 1
+        await snapshot(pluginId)
+      } else {
+        // It flooded the buffer again: ask later, each time later (bounded), events applied live meanwhile.
+        const delay = Math.min(MAX_RETRY_MS, RETRY_MS * 2 ** (r.retries - 1))
+        r.retries++
+        log.warn(`source ${pluginId}: too many events while its snapshot was pending; asked again later`)
+        r.retryTimer = timers.set(() => {
+          r.retryTimer = null
+          if (live(r)) void snapshot(pluginId)
+        }, delay)
+      }
     })()
     return r.pending
   }
@@ -191,16 +242,28 @@ function createSources(set, opts = {}) {
       if (!p) return
       r = join(p)
     }
+    if (!EVENTS.includes(event)) return
+    const c = check(event, data)
     if (r.buffer) {
+      // Refusals are counts, not payloads; only checked values are held.
+      r.bufferedRefused += c.refused
+      if (!c.value) return
+      const held = { ...c, refused: 0 }
+      if (c.event === 'sync' && replacesSet(c.value)) {
+        // The whole list replaced: everything buffered before it is moot, an overflow's dropped events too.
+        r.buffer = [held]
+        r.overflow = false
+        r.bufferedRefused = 0
+        return
+      }
       if (r.buffer.length >= MAX_BUFFER) {
         r.buffer = []
         r.overflow = true
       }
-      // `data` is the registry's own structured clone, so holding it is safe.
-      r.buffer.push([event, data])
+      r.buffer.push(held)
       return
     }
-    applyEvent(r, event, data)
+    applyChecked(r, c)
     changed(pluginId)
   }
 
@@ -229,6 +292,7 @@ function createSources(set, opts = {}) {
     for (const id of [...sources.keys()]) {
       if (ids.has(id)) continue
       // A leaving provider takes its items with it; a late answer to its snapshot is dropped (`live`).
+      stopRetry(sources.get(id))
       sources.delete(id)
       changed(id)
     }
@@ -277,6 +341,7 @@ function createSources(set, opts = {}) {
     list: () => [...sources.values()].map(view),
     dispose() {
       disposed = true
+      for (const r of sources.values()) stopRetry(r)
       for (const d of disposers.splice(0)) {
         try {
           if (typeof d === 'function') d()

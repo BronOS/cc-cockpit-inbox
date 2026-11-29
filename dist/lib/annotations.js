@@ -14,12 +14,17 @@
 // - `onChange(keys)` names the item keys whose annotation from some annotator changed (an event, an
 //   answered snapshot, a provider leaving: old and new keys both), and is called with an empty set when
 //   only a description changed. The host re-places an item only when its merged labels change.
-// - Refusals are counted on the annotator (shown on the settings page) and logged at most once a
-//   minute per annotator, so a hostile one cannot flood the plugin's log.
+// - Refusals are counted on the annotator (shown on the settings page). Every warning about an annotator
+//   (refusals, a failed describe or snapshot, refreshes included) goes through one throttle, at most once a
+//   minute per annotator, and names a fixed category, never the provider's error text (it can hold mail).
+// - While a snapshot is pending, events are checked first and only what they carry is buffered: a refused
+//   event is a count, a `sync` replaces everything buffered before it. Past MAX_BUFFER the buffer is
+//   dropped and the snapshot asked again once at once, then with a growing delay (an annotator that floods
+//   every snapshot must not keep Inbox asking in a loop).
 // Nothing here throws on a hostile provider.
 
 const { ANN_CAPS, annotatorDescOf, annotationOf, annotationsOf, clearedOf } = require('./feed')
-const { why, withTimeout, keyOf } = require('./util')
+const { why, withTimeout, failureOf, keyOf } = require('./util')
 
 const CALL_MS = 10000
 // As in lib/sources.js: events buffered while a snapshot is pending; past this the buffer is dropped
@@ -27,6 +32,9 @@ const CALL_MS = 10000
 const MAX_BUFFER = 2000
 const EVENTS = ['annotation', 'cleared', 'sync']
 const WARN_EVERY_MS = 60000
+// After the one immediate retry of an overflowed snapshot: 5 s, doubling, at most 5 minutes.
+const RETRY_MS = 5000
+const MAX_RETRY_MS = 5 * 60000
 
 /** What the host would draw differently: the rev, the line and the labels (labels have no newline). */
 const sigOf = (a) => (a ? [a.rev, a.line || '', ...a.labels].join('\n') : '')
@@ -34,7 +42,8 @@ const sigOf = (a) => (a ? [a.rev, a.line || '', ...a.labels].join('\n') : '')
 /**
  * The store over `set` (`ctx.services.useAll('inbox-annotate')`). `opts`: `log` ({ warn }),
  * `onChange(keys)` (a Set of item keys, see above), `isLive(key)` (does Inbox hold that item now:
- * the cap drops those it does not first), `callMs`, `now`. Call `start()` once; `dispose()` unsubscribes.
+ * the cap drops those it does not first), `callMs`, `now`, `timers` (`{ set(fn, ms), clear(t) }`, for
+ * the overflow retry). Call `start()` once; `dispose()` unsubscribes.
  */
 function createAnnotations(set, opts = {}) {
   const log = opts.log || { warn() {} }
@@ -42,6 +51,7 @@ function createAnnotations(set, opts = {}) {
   const isLive = opts.isLive || (() => false)
   const callMs = opts.callMs ?? CALL_MS
   const now = opts.now || Date.now
+  const timers = opts.timers || { set: (fn, ms) => setTimeout(fn, ms), clear: (t) => clearTimeout(t) }
   /** pluginId -> record (see `newRecord`) */
   const annotators = new Map()
   /** The records by plugin id, alphabetical: the first one with a current line gives the row its line. */
@@ -75,23 +85,40 @@ function createAnnotations(set, opts = {}) {
       loaded: false,
       refused: 0,
       overCap: 0,
-      warnAt: -Infinity,
+      /** kind of warning -> when it was last logged (each kind at most once a minute) */
+      warnAt: new Map(),
       buffer: null,
       overflow: false,
+      /** refusals counted while a snapshot was pending, added once it is applied */
+      bufferedRefused: 0,
       pending: null,
+      /** overflow retries: 1 after an immediate one, then the backoff's step; the delayed retry's timer */
+      retries: 0,
+      retryTimer: null,
     }
+  }
+
+  function stopRetry(r) {
+    if (r.retryTimer === null) return
+    timers.clear(r.retryTimer)
+    r.retryTimer = null
   }
 
   const live = (r) => !disposed && annotators.get(r.pluginId) === r
 
-  /** Count refusals on the record; one warn a minute at most. */
+  /** One warning of a kind about an annotator a minute at most; the text is ours, never the provider's. */
+  function warn(r, kind, text) {
+    const t = now()
+    if (t - (r.warnAt.get(kind) ?? -Infinity) < WARN_EVERY_MS) return
+    r.warnAt.set(kind, t)
+    log.warn(`annotator ${r.pluginId}: ${text}`)
+  }
+
+  /** Count refusals on the record (the settings page shows them) and warn, throttled. */
   function refuse(r, n, what) {
     if (!n) return
     r.refused += n
-    const t = now()
-    if (t - r.warnAt < WARN_EVERY_MS) return
-    r.warnAt = t
-    log.warn(`annotator ${r.pluginId}: ${what} refused (${r.refused} since it joined)`)
+    warn(r, 'refused', `${what} refused (${r.refused} since its last full set)`)
   }
 
   function describeRecord(r) {
@@ -106,7 +133,7 @@ function createAnnotations(set, opts = {}) {
       },
       (e) => {
         r.describing = null
-        if (live(r)) log.warn(`annotator ${r.pluginId} describe: ${why(e)}`)
+        if (live(r)) warn(r, 'describe', `describe ${failureOf(e, callMs)}`)
       }
     )
     return r.describing
@@ -116,14 +143,15 @@ function createAnnotations(set, opts = {}) {
   function capItems(r, keys) {
     let excess = r.items.size - ANN_CAPS.held
     if (excess <= 0) return
-    for (const key of [...r.items.keys()]) {
+    // Deleting the entry being visited is safe in a Map's iteration (no copy of 5,000 keys per event).
+    for (const key of r.items.keys()) {
       if (excess <= 0) break
       if (isLive(key)) continue
       r.items.delete(key)
       r.overCap++
       excess--
     }
-    for (const key of [...r.items.keys()]) {
+    for (const key of r.items.keys()) {
       if (excess <= 0) break
       r.items.delete(key)
       keys.add(key)
@@ -156,27 +184,38 @@ function createAnnotations(set, opts = {}) {
     refuse(r, s.refused, `${s.refused} annotations of a full set`)
   }
 
-  function applyEvent(r, event, data, keys) {
+  /**
+   * One event's raw data, checked: `{ event, value, refused, what }`, `value` null when nothing of it can
+   * be applied. Only the checked value is ever held (a buffer of raw payloads would hold 2,000 unparsed
+   * syncs of 5,000 each).
+   */
+  function check(event, data) {
     if (event === 'annotation') {
       const { annotation } = annotationOf(data)
-      if (!annotation) return refuse(r, 1, 'an annotation')
-      put(r, annotation, keys)
-      capItems(r, keys)
-    } else if (event === 'cleared') {
+      return { event, value: annotation, refused: annotation ? 0 : 1, what: 'an annotation' }
+    }
+    if (event === 'cleared') {
       const c = clearedOf(data)
       // Keys past the 500 of one event are not applied: refused, like the feed's `gone`.
-      refuse(r, c.refused + c.overCap, 'part of a cleared event')
-      for (const { source, id } of c.keys) {
+      return { event, value: c.keys.length ? c.keys : null, refused: c.refused + c.overCap, what: 'part of a cleared event' }
+    }
+    // A sync Inbox cannot read keeps the set it has (an annotator's empty set is a real answer: Paused).
+    const s = annotationsOf(data)
+    return { event, value: s.annotations ? s : null, refused: s.annotations ? 0 : 1, what: 'a sync' }
+  }
+
+  function applyChecked(r, c, keys) {
+    refuse(r, c.refused, c.what)
+    if (!c.value) return
+    if (c.event === 'annotation') {
+      put(r, c.value, keys)
+      capItems(r, keys)
+    } else if (c.event === 'cleared') {
+      for (const { source, id } of c.value) {
         const key = keyOf(source, id)
         if (r.items.delete(key)) keys.add(key)
       }
-    } else if (event === 'sync') {
-      const s = annotationsOf(data)
-      // A sync Inbox cannot read keeps the set it has (as a malformed feed sync keeps no items, but an
-      // annotator's empty set is a real answer: Paused sends one).
-      if (!s.annotations) return refuse(r, 1, 'a sync')
-      replaceAll(r, s, keys)
-    }
+    } else replaceAll(r, c.value, keys)
   }
 
   /** Ask the annotator's `snapshot()`; events meanwhile are buffered and applied after it. Never rejects. */
@@ -184,33 +223,58 @@ function createAnnotations(set, opts = {}) {
     const r = annotators.get(pluginId)
     if (!r || disposed) return Promise.resolve()
     if (r.pending) return r.pending
+    // A snapshot asked now (a join, a refresh) supersedes a delayed overflow retry.
+    stopRetry(r)
     r.buffer = []
     r.overflow = false
+    r.bufferedRefused = 0
     const describing = describeRecord(r)
     r.pending = (async () => {
       let answer = null
+      // The settings line and the log say what went wrong in our words only (never the provider's text).
       let failed = null
       try {
         answer = annotationsOf(await withTimeout(r.handle.snapshot(), callMs, `${pluginId} snapshot`))
-        if (!answer.annotations) failed = new Error('the annotator answered something Inbox cannot read')
+        if (!answer.annotations) failed = 'answered something Inbox cannot read'
       } catch (e) {
-        failed = e
+        failed = failureOf(e, callMs)
       }
       await describing
       if (!live(r)) return
       const keys = new Set()
       if (!failed) replaceAll(r, answer, keys)
       else {
-        r.error = `${r.desc.label}: ${why(failed)}`
-        log.warn(`annotator ${pluginId} snapshot: ${why(failed)}`)
+        r.error = `${r.desc.label}: snapshot ${failed}`
+        // A malformed answer is also a refusal (counted with the rest on the settings page).
+        if (answer) r.refused++
+        warn(r, 'snapshot', `snapshot ${failed}`)
       }
       const buffered = r.buffer
       const again = r.overflow
+      const refusedMeanwhile = r.bufferedRefused
       r.buffer = null
       r.pending = null
-      for (const [event, data] of buffered) applyEvent(r, event, data, keys)
+      r.bufferedRefused = 0
+      // After the buffered events: a buffered sync resets the counts, and the refusals counted here came
+      // after it (a sync's arrival drops the refusals buffered before it).
+      for (const c of buffered) applyChecked(r, c, keys)
+      refuse(r, refusedMeanwhile, 'events while its snapshot was pending')
       changed(keys)
-      if (again) await snapshot(pluginId)
+      if (!again) r.retries = 0
+      else if (r.retries === 0) {
+        // Once at once: the second snapshot is newer than every dropped event.
+        r.retries = 1
+        await snapshot(pluginId)
+      } else {
+        // It flooded the buffer again: ask later, each time later (bounded), events applied live meanwhile.
+        const delay = Math.min(MAX_RETRY_MS, RETRY_MS * 2 ** (r.retries - 1))
+        r.retries++
+        warn(r, 'overflow', 'too many events while its snapshot was pending; asked again later')
+        r.retryTimer = timers.set(() => {
+          r.retryTimer = null
+          if (live(r)) void snapshot(pluginId)
+        }, delay)
+      }
     })()
     return r.pending
   }
@@ -224,16 +288,29 @@ function createAnnotations(set, opts = {}) {
       if (!p) return
       r = join(p)
     }
+    if (!EVENTS.includes(event)) return
+    const c = check(event, data)
     if (r.buffer) {
+      // Refusals are counts, not payloads.
+      r.bufferedRefused += c.refused
+      if (!c.value) return
+      const held = { ...c, refused: 0 }
+      if (c.event === 'sync') {
+        // A full set replaces everything before it, the events an overflow dropped included.
+        r.buffer = [held]
+        r.overflow = false
+        r.bufferedRefused = 0
+        return
+      }
       if (r.buffer.length >= MAX_BUFFER) {
         r.buffer = []
         r.overflow = true
       }
-      r.buffer.push([event, data])
+      r.buffer.push(held)
       return
     }
     const keys = new Set()
-    applyEvent(r, event, data, keys)
+    applyChecked(r, c, keys)
     if (keys.size) changed(keys)
   }
 
@@ -264,6 +341,7 @@ function createAnnotations(set, opts = {}) {
       if (ids.has(id)) continue
       // A leaving annotator takes its annotations with it (a disabled one cannot send an empty sync).
       annotators.delete(id)
+      stopRetry(r)
       reorder()
       changed(new Set(r.items.keys()))
     }
@@ -304,6 +382,7 @@ function createAnnotations(set, opts = {}) {
       ordered.map((r) => ({ pluginId: r.pluginId, label: r.desc.label, count: r.items.size, refused: r.refused, overCap: r.overCap, error: r.error, loaded: r.loaded, pending: r.pending !== null })),
     dispose() {
       disposed = true
+      for (const r of annotators.values()) stopRetry(r)
       for (const d of disposers.splice(0)) {
         try {
           if (typeof d === 'function') d()
