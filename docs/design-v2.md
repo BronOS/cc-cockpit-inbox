@@ -398,9 +398,11 @@ lead@example.com` (the rule's name instead when it has one), `no rule`. The numb
   out, showing items from 12:58"), with refused and over-cap counts when there are any.
 - **Groups**: `details.cc-group` with name and count; Rest collapsed by default; a group's open state is remembered.
 - **Row** (`.cc-row`): source badge, title, from · place · time, the preview's first line (muted), up to 3 labels as
-  `.cc-chip` (the source's first), the rule reason. With an annotator's current line, the line is drawn in place of the
-  preview's first line (a chat row's message too); its hover reads "<label> · line by <plugin id>", a newline,
-  then the raw preview. The state carries `annotators: [{ pluginId, label }]` once; a row carries `line` and `lineBy`.
+  `.cc-chip` (the source's first), the rule reason. With an annotator's current line, the line is the row's main text
+  (`.sum`: normal colour, 12px, up to 2 lines), led by a small teal ✦ (`--cc-project-teal`) whose hover reads "Summary
+  by <label> (<plugin id>)"; under it the source's preview (a chat row: its message) as one dim line prefixed "↳ "
+  (`.orig`). Order: title, meta, summary, original, labels (a chat row: head, summary, original, meta, labels). A row
+  with no current line is drawn as before, with no ✦; there is no row-wide hover with the raw preview. The state carries `annotators: [{ pluginId, label }]` once; a row carries `line` and `lineBy`.
   Over the post budget the raw previews go first and the lines stay; actions on hover and focus: the source's actions except `open`, then Done. Click or
   Enter runs `act(id, 'open')`.
 - **Keys**: `j`/`k` move, Enter opens, `e` Done, `u` undo, `/` search, Esc leaves search.
@@ -606,7 +608,7 @@ left for Oleg's review.
 - `dist/host.js`: `mergedOf` in `build()`; `placed` entries keep the raw item and the annotators' labels (`lsig`)
   and are placed again only when one of them changes; `rowOut` adds `line` and `lineBy`; the state's `annotators`;
   the settings page's `annotators`; refresh asks the annotators again.
-- `panels/rowlogic.js`: `rowModel(r, now, labels)` (`lineTitle` is the hover), `annotatorLabels(state)`.
+- `panels/rowlogic.js`: `rowModel(r, now, labels)` (`summary`, `summaryTitle` for the ✦, `original`), `annotatorLabels(state)`.
 
 ## As built (0.2.0)
 

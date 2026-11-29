@@ -170,8 +170,9 @@ default). Inbox never calls it.
 ## Annotations
 
 Any plugin that provides `inbox-annotate`, version 1, can give rows a one-line summary and labels;
-Inbox does not know what makes them. The row draws the line in place of the preview (a chat row's
-message too) and its hover says whose line it is, then the source's own preview. The annotator's
+Inbox does not know what makes them. The line becomes the row's main text, up to two lines, led by a
+small teal ✦ whose hover names the annotator; the source's own preview (a chat row's message) stays
+under it as one dim line. A row with no line has no ✦ and looks as before. The annotator's
 labels (`needs-reply`, say) join the source's for rules and search. A line counts only for the
 message it was made for: after a new message the row shows its preview until the annotator catches
 up. With no annotator, or with it paused or removed, the rows are as before. The annotators are

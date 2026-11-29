@@ -157,11 +157,20 @@ function rowEl(r) {
   for (const mark of m.marks) meta.append(el('span', { class: 'mark', text: mark }))
   if (m.reason) meta.append(el('span', { class: 'reason', text: m.reason }))
   const main = el('div', { class: 'cc-row-main' }, firstLineEl(m))
-  // A chat row: the message, then the meta (marks, reason). Others: the meta (from · place), then the preview.
-  if (m.message) main.append(el('span', { class: 'msg', text: m.message, title: m.lineTitle || m.message }))
+  // An annotator's line: the row's main text, led by a teal ✦ whose hover names the annotator, then
+  // the source's own text as one dim line. Nothing else of the row changes.
+  const summary = m.summary
+    ? [el('span', { class: 'sum' }, el('span', { class: 'mk', text: '✦', title: m.summaryTitle }), m.summary),
+       m.original ? el('span', { class: 'orig', text: m.original }) : null]
+    : []
+  // A chat row: the message (or the summary and the original), then the meta (marks, reason).
+  // Others: the meta (from · place), then the preview (or the summary and the original).
+  if (m.message) main.append(el('span', { class: 'msg', text: m.message, title: m.message }))
+  const chatSummary = m.head !== null
+  if (chatSummary) for (const s of summary) if (s) main.append(s)
   if (m.meta || m.marks.length || m.reason) main.append(meta)
-  // With an annotator's line the hover says whose line it is, then the raw preview.
-  if (m.preview) main.append(el('span', { class: 'preview cc-muted', text: m.preview, ...(m.lineTitle ? { title: m.lineTitle } : {}) }))
+  if (!chatSummary) for (const s of summary) if (s) main.append(s)
+  if (m.preview) main.append(el('span', { class: 'preview cc-muted', text: m.preview }))
   if (m.labels.length) {
     const labels = el('span', { class: 'labels' })
     for (const l of m.labels) labels.append(el('span', { class: 'cc-chip', text: l }))
