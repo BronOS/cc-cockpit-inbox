@@ -100,7 +100,7 @@ A source may let other plugins read an item's full text and pictures (Inbox neve
 does, see "The annotate contract"). Declared in `features()` as `'content'`, so no version bump.
 
 ```ts
-content(id) → Promise<FeedContent | null>   // null: not my item, signed out, busy, refused, failed, empty
+content(id) → Promise<FeedContent | null>   // null: "not now" (not my item, signed out, busy, backing off, failed)
 interface FeedContent {
   rev: string                                                          // the item's rev exactly as last told
   parts: { from?: string; time?: number; text: string; self?: true }[] // oldest first
@@ -112,15 +112,24 @@ interface FeedContent {
   `'content'` is left out of `features()` and `content` answers null; a change of the value forces a `sync`, and a
   caller reads `features()` again on each `sync` (a stale read costs one null). Plugins of a window share one host
   process, so this is the person's choice, not a boundary.
-- **Rev**: only for the rev the source last told; parts cover what that rev covers (nothing newer from others; the
-  person's own later replies stay). Otherwise null, and the next poll's `item` brings the new rev.
-- **Text**: each part capped by the source (Gmail a message 10,000; Jira the description 10,000, a comment 4,000; Chat
-  a message 2,500), `from` ≤ 120 (a display name, else the address); the oldest parts dropped whole until the total is
-  ≤ 50,000 characters, except the first (the opening message, the description). No text at all: null. `self: true`
-  marks the signed-in account's own messages.
-- **Pictures**: the newest message's only (Jira: the newest attachments), ≤ 4, each ≤ 716,800 bytes (700 KiB, the
-  sources' existing cap); `bytes` a copy (`new Uint8Array(buf)`: `structuredClone` of a pooled `Buffer` view copies
-  the whole pool); magic bytes checked against `mime` (a bad one dropped alone); remote images never fetched.
+- **Null and empty**: null means "not now" and the caller asks again later. An item with nothing to read (no
+  description and no comments, only deleted messages, an empty mail) answers `{ rev, parts: [] }` (pictures may still
+  come), and the caller uses the title and preview at once.
+- **Rev**: only for the rev the source last told. Messages after the rev's message are left out, except the person's
+  own later replies, which stay (Chat: the rev's message must be among those fetched). A thread longer than the
+  fetched page reads its opening message too, so the first part is the real opening. A source that cannot produce
+  content for that rev answers null, and the next poll's `item` brings the new rev.
+- **Text**: each part's `text` at most 10,000 characters (a source may cut lower: Jira's comments 4,000, Chat's
+  messages 2,500), `from` ≤ 120 (a display name, else the address); the oldest parts dropped whole until the total is
+  ≤ 50,000 characters, except the first (the opening message, the description). `self: true` marks the signed-in
+  account's own messages.
+- **Pictures**: those of the newest kept message not written by the person (Gmail: the newest message up to the rev
+  not from the account; Chat: the rev's message; Jira: the newest attachments); the person's own later replies stay
+  in the text only. ≤ 4, each ≤ 716,800 bytes (700 KiB, the sources' existing cap); `bytes` a copy (`new
+  Uint8Array(buf)`: `structuredClone` of a pooled `Buffer` view copies the whole pool). Both ends checked, by the
+  source and again by the caller: the magic bytes against `mime`, and the end (PNG the `IEND` chunk `49 45 4E 44 AE
+  42 60 82`, JPEG `FF D9`, GIF `3B`, WebP's RIFF size field equal to the length minus 8); a picture failing either
+  is dropped alone. Remote images are never fetched.
 - **Bounds**: one call at a time, 30 a minute, no queue (busy answers null at once); 20 s per call, pictures not
   fetched by then left out; a 429 answers null and sets a content-only "not before" (Retry-After, else 60 s), never the
   poll's backoff or the feed's state. Only the item's own text. Unlike `snapshot()`, it may call the source's API.
@@ -135,7 +144,12 @@ in the host, with no rate or size limit (it never leaves the host), so a 1000-it
   from it, so a provider cannot place items under another source.
 - **Missed events**: a provider that emits before Inbox subscribed is covered by `snapshot()` on join. While a
   `snapshot()` for a source is pending, Inbox buffers that source's events and applies them after the snapshot, so an
-  older snapshot never overwrites a newer `item`.
+  older snapshot never overwrites a newer `item`. Each event is checked before it is buffered: a refused one is only
+  counted, and a `sync` that replaces the list replaces what was buffered before it. Past 2,000 buffered events the
+  buffer is dropped and the snapshot asked again once at once, then after 5 s, doubling up to 5 minutes, so a provider
+  that floods every snapshot cannot keep Inbox asking in a loop. The annotators' store works the same way.
+- **Logs**: a provider's failed call (describe, snapshot, an action) is logged as a fixed category ("failed", "did not
+  answer in 10 s"), never with the provider's error text, which can hold mail text.
 - **Order**: events of one provider arrive in emit order (one realm). The last `item` for an id wins.
 - One small app addition, not required to work: the Plugins page warns on a collector when an enabled plugin provides
   the collected name at another major ("Gmail provides inbox-feed 1, Inbox reads 2: update Gmail"). Today
@@ -224,9 +238,13 @@ interface Annotation {
   `sync` over 5,000 keeps the first 5,000.
 - The whole annotation, line and labels, applies only while its `rev` is the item's current rev: after a new message
   the row shows its plain preview, and a rule on `needs-reply` no longer holds, until the new annotation comes.
-- Validation as for feed items: strings cut at their cap, labels as the source's; a bad key, a non-object or a
-  non-string rev refused whole; unknown fields dropped; a malformed `sync` keeps the set. Refusals are counted on the
-  annotator (the settings page's Annotators list) and warned at most once a minute per annotator. Drawn as text only.
+- Validation as for feed items: strings cut at their cap, labels as the source's (the first 50 entries looked at); a
+  bad key, a non-object or a non-string rev refused whole; unknown fields dropped; a malformed `sync` or `snapshot()`
+  answer keeps the set. A line loses bidi and zero-width characters (U+200B-200F, 202A-202E, 2060-2064, 2066-2069,
+  FEFF: one reversed the rest of the row) and a label holding one is left out (it would never match the rule naming
+  it). Refusals are counted on the annotator (the settings page's Annotators list, kept up to date while the page is
+  open); every warning about an annotator, of any kind, at most once a minute, with Inbox's own words: a failed
+  snapshot's error line too. Drawn as text only.
 - The merge (`build()`, `mergedOf`): per item, the first annotator by plugin id with a line at the current rev gives
   `line` and `lineBy`; labels of all current annotations join the source's (the source's first, de-duplicated, at
   most 25). The merged object is memoized per raw item, and `view.live` holds it, so placement, search, `why`, the

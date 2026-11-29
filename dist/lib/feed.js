@@ -78,13 +78,28 @@ function actionsOf(raw) {
   return out
 }
 
-/** At most `max` labels (the feed's 20, an annotation's 5, a merged row's 25), cut and de-duplicated. */
-function labelsOf(raw, max = CAPS.labels) {
+// Zero-width and bidi controls (and the BOM): a U+202E in a line reverses the rest of the row, and a label
+// holding an invisible character never matches the rule that names it. Stripped from an annotation's line,
+// refused in its labels. (Feed labels keep the rule they always had.)
+const INVISIBLE = /[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/
+const INVISIBLE_ALL = new RegExp(INVISIBLE.source, 'g')
+// How many entries of a label list are looked at: a list of 250,000 duplicates must not cost 250,000 checks.
+const LABEL_SCAN = 50
+
+/**
+ * At most `max` labels (the feed's 20, an annotation's 5, a merged row's 25), cut and de-duplicated.
+ * `opts.scan`: entries looked at (default 50; the host's merge of lists already checked passes its length);
+ * `opts.refuse`: a pattern whose labels are left out.
+ */
+function labelsOf(raw, max = CAPS.labels, opts = {}) {
   if (!Array.isArray(raw)) return []
   const seen = new Set()
   const out = []
-  for (const l of raw) {
+  const scan = Math.min(raw.length, opts.scan ?? LABEL_SCAN)
+  for (let i = 0; i < scan; i++) {
     if (out.length >= max) break
+    const l = raw[i]
+    if (opts.refuse && typeof l === 'string' && opts.refuse.test(l)) continue
     const t = line(l, CAPS.labelLen)
     // Compared case-insensitively: "Alert" and "alert" are one label (the first spelling is kept).
     if (!t || seen.has(t.toLowerCase())) continue
@@ -238,9 +253,10 @@ function annotationOf(raw) {
   const rev = line(own(raw, 'rev'), CAPS.rev)
   if (!source || !id || !rev) return bad
   const out = { source, id, rev }
-  const l = line(own(raw, 'line'), ANN_CAPS.line)
+  const rawLine = own(raw, 'line')
+  const l = line(typeof rawLine === 'string' ? rawLine.replace(INVISIBLE_ALL, '') : rawLine, ANN_CAPS.line)
   if (l) out.line = l
-  out.labels = labelsOf(own(raw, 'labels'), ANN_CAPS.labels)
+  out.labels = labelsOf(own(raw, 'labels'), ANN_CAPS.labels, { refuse: INVISIBLE })
   return { annotation: out, refused: 0 }
 }
 

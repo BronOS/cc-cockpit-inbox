@@ -64,7 +64,7 @@ A source may let other plugins (an annotator that summarises items, say) read an
 pictures. Inbox itself never calls it; `features()` names it, so no version bump:
 
 ```ts
-content(id) -> Promise<FeedContent | null>   // null: not my item, signed out, busy, refused, failed, empty
+content(id) -> Promise<FeedContent | null>   // null: "not now" (not my item, signed out, busy, backing off, failed)
 interface FeedContent {
   rev: string                                                          // exactly the item's rev as you last told it
   parts: { from?: string; time?: number; text: string; self?: true }[] // oldest first
@@ -75,17 +75,26 @@ interface FeedContent {
 - The setting "Let other plugins read full items" (key `shareFullItems`, on by default): on, `features()`
   returns `['content']`; off, leave it out and answer null. Force a `sync` whenever its value changes
   (callers read `features()` again on each `sync`).
-- Rev: answer only for the rev you last told in an `item` or `sync`. Parts cover what that rev covers
-  (nothing newer from others; the person's own later replies may stay). Cannot produce that rev: null
-  (the next poll's `item` brings the new rev).
-- Text: cap each part (Gmail a message 10,000; Jira the description 10,000, a comment 4,000; Chat a
-  message 2,500), `from` at most 120 (a display name, else the address), then drop the oldest parts
-  whole until the total is at most 50,000 characters, except the first part (the opening message, the
-  description), which is kept. No text at all: null.
+- Null means "not now": the caller asks again later. An item with nothing to read (no description and
+  no comments, only deleted messages, an empty mail) answers `{ rev, parts: [] }` instead (pictures may
+  still come): the caller then uses the title and preview at once.
+- Rev: answer only for the rev you last told in an `item` or `sync`. Leave out the messages after the
+  rev's message, except the person's own later replies, which stay (the rev's message must be among
+  those you fetched). A thread longer than the page you fetch reads its opening message too, so the
+  first part is the real opening. Cannot produce that rev: null (the next poll's `item` brings it).
+- Text: each part's `text` at most 10,000 characters (cut lower if you like: Jira's comments 4,000,
+  Chat's messages 2,500), `from` at most 120 (a display name, else the address), then drop the oldest
+  parts whole until the total is at most 50,000 characters, except the first part (the opening message,
+  the description), which is kept.
 - `self: true` on the messages the signed-in account wrote.
-- Pictures: the newest message's only, at most 4, each at most 716,800 bytes (700 KiB). `bytes` is a
-  copy (`new Uint8Array(buf)`): a pooled `Buffer` would hand the caller the whole pool. The magic bytes
-  must match `mime`; a bad picture is dropped alone, the text kept. Remote images are never fetched.
+- Pictures: those of the newest kept message not written by the person (Gmail: the newest message up to
+  the rev not from the account; Chat: the rev's message; Jira: the newest attachments); the person's own
+  later replies stay in the text only. At most 4, each at most 716,800 bytes (700 KiB). `bytes` is a
+  copy (`new Uint8Array(buf)`): a pooled `Buffer` would hand the caller the whole pool. Check both
+  ends: the magic bytes must match `mime`, and the end must be there (PNG ends with the `IEND` chunk
+  `49 45 4E 44 AE 42 60 82`, JPEG with `FF D9`, GIF with `3B`; WebP's RIFF size field equals the length
+  minus 8). A picture failing either is dropped alone, the text kept. The caller checks again. Remote
+  images are never fetched.
 - Bounds: one call at a time, 30 a minute, no queue (busy answers null at once); 20 s per call for
   reads, names and pictures (pictures not fetched by then are left out). A 429 answers null and sets a
   content-only "not before" (Retry-After, else 60 s); it never touches the poll's backoff or the feed's
@@ -102,8 +111,9 @@ it; the annotator reads the feeds itself. An annotator provides `inbox-annotate`
 (one Annotation), `cleared` (`{ keys: { source, id }[] }`, 1-500) and `sync` (`{ annotations }`, the
 whole set). An Annotation is `{ source, id, rev, line?, labels? }`: `source` the feed's plugin id, `id`
 the item's id, `rev` the item's rev exactly as the feed sent it (shown only while it is the current
-rev), `line` at most 200 characters, `labels` at most 5, each 1-40. Inbox holds at most 5,000 per
-annotator and takes who annotated from the app, never from the data. The full text is in the Inbox
+rev), `line` at most 200 characters (bidi and zero-width characters are removed), `labels` at most 5,
+each 1-40 (one holding such a character is left out; only the first 50 entries are looked at). Inbox
+holds at most 5,000 per annotator and takes who annotated from the app, never from the data. The full text is in the Inbox
 plugin's `docs/design-v2.md`, "The annotate contract".
 
 ## The item

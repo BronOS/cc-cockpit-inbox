@@ -453,7 +453,7 @@ test('store: a snapshot over 5,000 keeps the first 5,000; a malformed sync keeps
   assert.equal(s.list()[0].refused, 1)
   fm.throwOn = 'snapshot'
   await s.refresh()
-  assert.match(s.list()[0].error, /^Summary: snapshot broke/)
+  assert.equal(s.list()[0].error, 'Summary: snapshot failed', "our words, never the provider's error text")
   assert.equal(s.list()[0].count, 5000, 'kept')
   s.dispose()
 })

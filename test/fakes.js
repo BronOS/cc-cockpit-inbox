@@ -209,6 +209,8 @@ function fakeServices(ctx, opts) {
   const services = {
     useAll(name) {
       if (!Object.hasOwn(sets, name) || (name === 'inbox-annotate' && opts.noAnnotate)) throw new Error(`plugin bronos.inbox does not declare service "${name}" in services.collects`)
+      // `opts.brokenAnnotate`: a set whose subscribe throws (a store's start() must not throw past its caller).
+      if (name === 'inbox-annotate' && opts.brokenAnnotate) return Object.freeze({ ...sets[name].set, on: () => { throw new Error('on broke') } })
       return sets[name].set
     },
     use(name) {
