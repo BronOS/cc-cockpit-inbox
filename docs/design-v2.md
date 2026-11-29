@@ -60,8 +60,8 @@ Manifest of Inbox 0.2.0: `services: { uses: { "inbox-feed": 2, "jev": 1 }, colle
 - `describe()` → `{ label, badge, color, kind, scope }`: `label` 1-24 characters ("Mail"), `badge` 1-6 ("MAIL"),
   `color` one of `green red blue amber violet grey`, `kind` one of `chat mail issues other` (a fact for the default
   rules only, see Rules), `scope` 1-120 characters of plain text, built from the source's settings.
-- `features()` → `string[]`: optional methods and events; v2 defines none, so the field is there for later additions
-  without a major bump.
+- `features()` → `string[]`: optional methods and events, so additions need no major bump. Defined: `'content'`
+  (the optional `content(id)`, below).
 - `snapshot()` → `Sync` (below): the source's full current list, from its cache, never an API call. Inbox calls it when
   it activates and whenever a provider joins (`ServiceSet.onChange`).
 - `act(id, action, opts?)` → `{ ok: true } | { ok: false, message }`: run one of the item's current actions. The source checks
@@ -93,6 +93,37 @@ interface Sync {
 
 A source emits `item` and `gone` by diffing each poll's result against what it last told (any field change is an
 `item`; a missing id is `gone`), plus right after a local action (a mark read in its panel or through `act`).
+
+### Optional feature `content` (`content(id)`)
+
+A source may let other plugins read an item's full text and pictures (Inbox never calls it; an annotator
+does, see "The annotate contract"). Declared in `features()` as `'content'`, so no version bump.
+
+```ts
+content(id) → Promise<FeedContent | null>   // null: not my item, signed out, busy, refused, failed, empty
+interface FeedContent {
+  rev: string                                                          // the item's rev exactly as last told
+  parts: { from?: string; time?: number; text: string; self?: true }[] // oldest first
+  images?: { mime: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'; bytes: Uint8Array; name?: string }[]
+}
+```
+
+- **Share setting**: "Let other plugins read full items" (`shareFullItems`, on by default) in each source. Off:
+  `'content'` is left out of `features()` and `content` answers null; a change of the value forces a `sync`, and a
+  caller reads `features()` again on each `sync` (a stale read costs one null). Plugins of a window share one host
+  process, so this is the person's choice, not a boundary.
+- **Rev**: only for the rev the source last told; parts cover what that rev covers (nothing newer from others; the
+  person's own later replies stay). Otherwise null, and the next poll's `item` brings the new rev.
+- **Text**: each part capped by the source (Gmail a message 10,000; Jira the description 10,000, a comment 4,000; Chat
+  a message 2,500), `from` ≤ 120 (a display name, else the address); the oldest parts dropped whole until the total is
+  ≤ 50,000 characters, except the first (the opening message, the description). No text at all: null. `self: true`
+  marks the signed-in account's own messages.
+- **Pictures**: the newest message's only (Jira: the newest attachments), ≤ 4, each ≤ 716,800 bytes (700 KiB, the
+  sources' existing cap); `bytes` a copy (`new Uint8Array(buf)`: `structuredClone` of a pooled `Buffer` view copies
+  the whole pool); magic bytes checked against `mime` (a bad one dropped alone); remote images never fetched.
+- **Bounds**: one call at a time, 30 a minute, no queue (busy answers null at once); 20 s per call, pictures not
+  fetched by then left out; a 429 answers null and sets a content-only "not before" (Retry-After, else 60 s), never the
+  poll's backoff or the feed's state. Only the item's own text. Unlike `snapshot()`, it may call the source's API.
 
 ### How it rides on the services mechanism
 
@@ -154,6 +185,57 @@ actions as toolbar buttons (below).
 left out, logged, and counted on the source's line ("2 items from Mail were refused"), so a refusal is visible.
 Everything is drawn as text; a colour is a palette name, never CSS. At most 1000 items per source are kept; past that
 the oldest by `time` are left out, with that count on the source's line.
+
+## The annotate contract (`inbox-annotate`, v1)
+
+Any plugin may give an item a one-line summary and labels; Inbox draws what it gets and does not know what made it
+(Oleg: "so that Inbox knows nothing about the FM plugin"). Installing an annotator brings the feature; pausing,
+disabling or removing it takes it away, and with none the rows are exactly as before. Inbox `uses` and `collects`
+`inbox-annotate` 1 beside the feeds (`dist/lib/annotations.js`, lib/sources.js's machinery over a second name).
+
+**Methods** (async, plain data): `describe()` → `{ label }`, 1-24 characters ("Summary": the row's hover and the
+settings page); `features()` → `string[]` (v1 defines none; Inbox does not ask); `snapshot()` → `{ annotations }`,
+everything the annotator holds for this window, from memory. Asked at start and whenever a provider joins.
+
+**Events** (`ctx.services.emit('inbox-annotate', event, data)`):
+
+| Event | Data | Meaning |
+|---|---|---|
+| `annotation` | `Annotation` | new or changed; the whole annotation, replacing this annotator's for (source, id) |
+| `cleared` | `{ keys: { source, id }[] }` (1-500) | this annotator no longer annotates these items |
+| `sync` | `{ annotations: Annotation[] }` | its whole current set (replaces what Inbox holds from it; `[]` when paused) |
+
+```ts
+interface Annotation {
+  source: string     // the feed's plugin id, as useAll('inbox-feed') reports it
+  id: string         // the item's id in that feed (FeedItem.id's rules)
+  rev: string        // FeedItem.rev exactly as the feed sent it; read with the same line(…, 100) as the item's rev
+  line?: string      // ≤ 200, one line, plain text
+  labels?: string[]  // ≤ 5, each 1-40, compared case-insensitively
+}
+```
+
+**Inbox's rules**
+
+- Who annotated is the `pluginId` the registry passes, never a field in the data.
+- An annotation never creates an item. It is kept by (source, id) whether Inbox holds the item yet or not (the
+  annotator hears the feeds itself, so it can come first): at most 5,000 per annotator in all, in insertion order (an
+  update re-inserts); past that the oldest whose item Inbox does not hold go first, then the oldest; a `snapshot` or
+  `sync` over 5,000 keeps the first 5,000.
+- The whole annotation, line and labels, applies only while its `rev` is the item's current rev: after a new message
+  the row shows its plain preview, and a rule on `needs-reply` no longer holds, until the new annotation comes.
+- Validation as for feed items: strings cut at their cap, labels as the source's; a bad key, a non-object or a
+  non-string rev refused whole; unknown fields dropped; a malformed `sync` keeps the set. Refusals are counted on the
+  annotator (the settings page's Annotators list) and warned at most once a minute per annotator. Drawn as text only.
+- The merge (`build()`, `mergedOf`): per item, the first annotator by plugin id with a line at the current rev gives
+  `line` and `lineBy`; labels of all current annotations join the source's (the source's first, de-duplicated, at
+  most 25). The merged object is memoized per raw item, and `view.live` holds it, so placement, search, `why`, the
+  settings page's Test and `ccc inbox` all read the same labels. An item is placed again only when its merged labels
+  change: a line alone redraws (rules with time conditions would otherwise move a row when its line lands).
+- The item's own fields are never changed: rules on `preview`, search over it and Jev's cache (title + preview, keyed
+  by rev) behave as before; Jev is not asked again for an annotation.
+- The store starts beside the sources but the first paint does not wait for it. An annotator leaving the set takes
+  its annotations with it. An app whose `useAll` refuses the name: one warn, no annotations.
 
 ## Inbox's own memory: Done (7)
 
@@ -286,14 +368,18 @@ lead@example.com` (the rule's name instead when it has one), `no rule`. The numb
 - **Agenda**: `ctx.panels.slots('main', [{ type: 'agenda', position: 'top' | 'bottom', height: 140 }])` from the
   `agenda` setting, `null` when off. The app draws the Calendar plugin's page there; with no provider there is no
   slot, and Inbox draws nothing in its place. Inbox does not read the calendar.
-- **Toolbar**: search (`/`; case-insensitive substring over title, preview, from, place and labels of every item,
+- **Toolbar**: search (`/`; case-insensitive substring over title, preview, from, place, labels (annotators' current
+  labels included) and an annotator's current line of every item,
   Rest and Done included; results grouped as usual, Done ones marked), chips All / one per source (a view filter) /
   Done.
 - **Source lines**: a source whose last `sync` was not ok shows one `.cc-error-line` above the groups ("Mail: signed
   out, showing items from 12:58"), with refused and over-cap counts when there are any.
 - **Groups**: `details.cc-group` with name and count; Rest collapsed by default; a group's open state is remembered.
 - **Row** (`.cc-row`): source badge, title, from · place · time, the preview's first line (muted), up to 3 labels as
-  `.cc-chip`, the rule reason; actions on hover and focus: the source's actions except `open`, then Done. Click or
+  `.cc-chip` (the source's first), the rule reason. With an annotator's current line, the line is drawn in place of the
+  preview's first line (a chat row's message too, D4, A24); its hover reads "<label> · line by <plugin id>", a newline,
+  then the raw preview. The state carries `annotators: [{ pluginId, label }]` once; a row carries `line` and `lineBy`.
+  Over the post budget the raw previews go first and the lines stay; actions on hover and focus: the source's actions except `open`, then Done. Click or
   Enter runs `act(id, 'open')`.
 - **Keys**: `j`/`k` move, Enter opens, `e` Done, `u` undo, `/` search, Esc leaves search.
 
@@ -322,6 +408,8 @@ inside the app's central Settings, with the component stylesheet:
   the rule would place and five examples (Jev rules use cached answers only, never a new request).
 - **Sources**: read-only list: label, scope, state, item count; a note that a source is kept out with a rule
   (`source is X` → Rest) or in that plugin's own settings.
+- **Annotators** (only when there is one): read-only list: label, plugin id, annotations held, refusals, a failed
+  snapshot; the note names no plugin (D3).
 - **Agenda**: top, bottom, off.
 - **Item overlay**: "Close the item after Mark read or Done" (on by default), part of the set like the agenda.
 
@@ -336,7 +424,8 @@ project save while the project uses the global rules. The panel draws no setting
 
 ## CLI
 
-`ccc inbox [list]` (groups with numbered rows and reasons), `open <n|ref>`, `act <n|ref> <action>`, `done <n|ref>`,
+`ccc inbox [list]` (groups with numbered rows and reasons; a row with an annotator's current line gets a `line: …
+(by <plugin id>)` line under it), `open <n|ref>`, `act <n|ref> <action>`, `done <n|ref>`,
 `undo`, `why <n|ref>`, `help`. A ref is `<pluginId>:<id>`. `snooze` stays as in v1.
 
 ### Rules and groups (`ccc inbox rules`, `ccc inbox groups`)
@@ -452,6 +541,14 @@ settings migration from 0.1.0. Sources: the poll diff emitter (item on any field
 reconnect), field mapping and caps, `act` refusing a foreign id or an action the item does not have, overlay button
 attribution. App side: the existing collector e2e grows an `item` / `gone` / `sync` case.
 
+Annotations (`test/annotations.test.js`, `test/feed.test.js`): the parsers' caps and refusals, hostile prototype
+keys, the rev read as the item's; the store's buffering, changed keys and the 5,000 cap (unmatched first); rows,
+rev matching (stale line and labels hidden), an annotation before its item, two annotators, `cleared` and `sync` per
+annotator, an annotator leaving, no annotator and a refusing `useAll` (today's rows), Jev not asked again, labels in
+rules, `why` and search, the line searched, a line-only change not re-placing, the first paint not waiting, the
+budget keeping lines, the CLI line, the settings page's list; the panel's line, hover and chat head
+(`test/panel.test.js`). The fakes keep one set per collected name: both services have a `sync` event.
+
 ## Decided questions
 
 All accepted as recommended (Oleg, 2026-11-04).
@@ -470,6 +567,25 @@ All accepted as recommended (Oleg, 2026-11-04).
 10. "In the Inbox" marks in source panels (decision 15, optional): an `inbox` service with placements by id? Recommended: later.
 11. App: warn on the Plugins page when a provider's major differs from a collector's? Recommended: yes, in the same app release.
 12. At most 1000 items kept per source? Recommended: yes, with the over-cap count shown.
+13. Annotations (Oleg, 2026-11-29): every item may get a line (D1), through a generic contract Inbox collects, knowing
+    nothing of who annotates (D3), drawn in place of the preview line with the raw preview in the hover (D4). The
+    item's `preview` is unchanged and annotators' labels join the source's for rules and search (L3).
+
+## As built (annotations, 2026-11-29)
+
+Built from the brainstorm design and its spec review (in the cc-cockpit team run "Inbox annotations with on-device
+summaries"); D1, D3, D4 and answers A14-A29 there. Not decided by Inbox: what annotates (the first annotator is a
+separate plugin running Apple's on-device model). A24 (a chat row shows the line in place of its message) awaits
+Oleg's review.
+
+- `dist/lib/feed.js`: `ANN_CAPS` (`line` 200, `labels` 5, `held` 5,000, `cleared` 500, `merged` 25), `annotationOf`,
+  `annotationsOf`, `clearedOf`, `annotatorDescOf`; `labelsOf` takes a cap.
+- `dist/lib/annotations.js`: the store; `onChange(keys)` names changed item keys (the host only publishes: placement
+  compares the merged labels itself).
+- `dist/host.js`: `mergedOf` in `build()`; `placed` entries keep the raw item and the annotators' labels (`lsig`)
+  and are placed again only when one of them changes; `rowOut` adds `line` and `lineBy`; the state's `annotators`;
+  the settings page's `annotators`; refresh asks the annotators again.
+- `panels/rowlogic.js`: `rowModel(r, now, labels)` (`lineTitle` is the hover), `annotatorLabels(state)`.
 
 ## As built (0.2.0)
 

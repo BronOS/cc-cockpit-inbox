@@ -137,6 +137,12 @@ Text values are 1 to 200 characters on one line. A field the item lacks holds on
 ops (`isNot`, `notContains`, `hasNot`). A source's plugin id is the part before the colon of each
 row's ref in `ccc inbox` (`bronos.mail:...`).
 
+`labels` holds the source's labels and, when a plugin annotates the inbox (`inbox-annotate`), that
+plugin's labels for the item's current message too (for example `needs-reply`): the source's first,
+at most 25 in all, compared case-insensitively. An annotation's labels go when a new message comes
+(a new rev) until the annotator labels it again, so a rule on them re-places the item then. The row's
+one-line summary is not a rule field; `preview` is still the source's own text.
+
 ### Jev conditions
 
 `"jev": { "question": "Is this urgent?", "min": 0.8 }`: Jev (a cheap model, the `jev` plugin) scores
