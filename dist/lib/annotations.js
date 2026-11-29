@@ -318,14 +318,46 @@ function createAnnotations(set, opts = {}) {
     if (keys.size || counts !== r.refused + ':' + r.overCap) changed(keys)
   }
 
+  // A read the registry refuses is not "no annotators": the app removes a closing window's declarations
+  // before it deactivates the plugins, and a change notice in between reaches this store, whose own
+  // declaration is gone by then. Dropping every annotator there would, in a copy that lives on, turn
+  // them off silently. So a failed read keeps the set as it is and is read again in a second; a
+  // store disposed by then (the window closed) says nothing; one still failing warns once, then is
+  // read again every minute.
+  const RECHECK_MS = 1000
+  const RECHECK_LATER_MS = 60000
+  let recheck = null
+  let readWarned = false
+  let readError = null
+
+  /** The providers, or null when the registry refused the read (`readError` says why). */
   function providers() {
     try {
       const list = set.providers()
       return Array.isArray(list) ? list.filter((p) => p && typeof p.pluginId === 'string') : []
     } catch (e) {
-      log.warn(`annotations: providers: ${why(e)}`)
-      return []
+      readError = why(e)
+      return null
     }
+  }
+
+  function readFailed(ms) {
+    if (disposed || recheck !== null) return
+    recheck = timers.set(() => {
+      recheck = null
+      if (disposed) return
+      const list = providers()
+      if (!list) {
+        if (!readWarned) {
+          readWarned = true
+          log.warn(`annotations: could not read the annotators (${readError}); the ${annotators.size} it had are kept, read again every minute`)
+        }
+        readFailed(RECHECK_LATER_MS)
+        return
+      }
+      readWarned = false
+      void apply(list).catch((e) => log.warn(`annotations: sync: ${why(e)}`))
+    }, ms)
   }
 
   function join(p) {
@@ -340,6 +372,12 @@ function createAnnotations(set, opts = {}) {
   async function sync() {
     if (disposed) return
     const list = providers()
+    if (!list) return readFailed(RECHECK_MS)
+    await apply(list)
+  }
+
+  async function apply(list) {
+    if (disposed) return
     const ids = new Set(list.map((p) => p.pluginId))
     for (const [id, r] of [...annotators]) {
       if (ids.has(id)) continue
@@ -387,6 +425,7 @@ function createAnnotations(set, opts = {}) {
     dispose() {
       disposed = true
       for (const r of annotators.values()) stopRetry(r)
+      if (recheck !== null) timers.clear(recheck)
       for (const d of disposers.splice(0)) {
         try {
           if (typeof d === 'function') d()
