@@ -133,7 +133,7 @@ function appIsNew(ctx) {
 
 /**
  * The Inbox host. `opts` exists for tests: `now` (clock), `callMs` (per-call limit of the sources and
- * of `act`), `jevTimers` (`{ set, clear }` for lib/jev.js), `cliWaitMs`.
+ * of `act`), `jevTimers` (`{ set, clear }` for lib/jev.js), `timers` (the same shape, for the stores' overflow retry), `cliWaitMs`.
  */
 function createInbox(ctx, opts = {}) {
   const now = opts.now || Date.now
@@ -205,6 +205,7 @@ function createInbox(ctx, opts = {}) {
   const sources = createSources(ctx.services.useAll(FEED), {
     log: ctx.log,
     callMs,
+    timers: opts.timers,
     onChange: () => {
       updatedAt = now()
       schedulePublish()
@@ -219,6 +220,7 @@ function createInbox(ctx, opts = {}) {
       log: ctx.log,
       callMs,
       now,
+      timers: opts.timers,
       // The cap drops annotations of items Inbox does not hold first: the last build's items.
       isLive: (key) => view.live.has(key),
       // A line or labels changed: the next build sees it (labels re-place the item, a line only redraws).
@@ -269,7 +271,7 @@ function createInbox(ctx, opts = {}) {
     if (line === null && !extra.length) return { raw, item: raw, lsig: '' }
     const sourceLabels = raw.labels || []
     // The source's labels are already unique, so the merged list starts with them unchanged.
-    const labels = extra.length ? labelsOf([...sourceLabels, ...extra], ANN_CAPS.merged) : sourceLabels
+    const labels = extra.length ? labelsOf([...sourceLabels, ...extra], ANN_CAPS.merged, { scan: sourceLabels.length + extra.length }) : sourceLabels
     const lsig = labels.slice(sourceLabels.length).join('\n')
     const sig = JSON.stringify([lsig, line, lineBy])
     const memo = merges.get(raw)
@@ -530,6 +532,8 @@ function createInbox(ctx, opts = {}) {
       ctx.log.error(`post: ${why(e)}`)
       notice(`The inbox could not be shown: ${why(e)}`)
     }
+    // Open settings pages hear of the annotators' changes (a slow first snapshot, a refusal, one joining).
+    for (const p of settingsPages) p.pushAnnotators()
     const b = badgeOf()
     if (b !== lastBadge) {
       lastBadge = b
@@ -729,7 +733,10 @@ function createInbox(ctx, opts = {}) {
   /** The header's refresh: every source's `snapshot()` again. */
   async function refresh() {
     await first
-    await Promise.all([...sources.list().map((s) => sources.snapshot(s.pluginId)), annotations ? annotations.refresh() : null])
+    // The annotators are asked too but not waited for: their answers publish on their own, and a slow one
+    // must not hold the refresh (nor `ccc inbox` behind it).
+    if (annotations) void annotations.refresh().catch((e) => ctx.log.warn(`annotations: refresh: ${why(e)}`))
+    await Promise.all(sources.list().map((s) => sources.snapshot(s.pluginId)))
     await reloadShared()
     publish()
   }
@@ -961,6 +968,9 @@ function createInbox(ctx, opts = {}) {
    * first); a save while the project uses the global rules is refused, so a stale page cannot write
    * the global set into a project, nor a project's page the global set.
    */
+  /** The settings pages open in this window that said `ready`: each resends when its annotators changed. */
+  const settingsPages = new Set()
+
   function onSettingsPage(page) {
     const send = (m) => {
       try {
@@ -970,14 +980,24 @@ function createInbox(ctx, opts = {}) {
       }
     }
     const scope = page.scope === 'app' || page.scope === 'project' ? page.scope : null
+    let sentAnnotators = null
     const sendSettings = (saved) => {
       const extra = scope === 'project' ? { useGlobal: projectSettings === null } : {}
       const shown = scope === 'project' ? projectSettings || globalSettings : globalSettings
-      send({ type: 'settings', scope, ...extra, saved, settings: shown, table: TABLE, defaults: S.defaults(), sources: pageSources(), annotators: pageAnnotators(), jev: jev.available() })
+      const annotatorsNow = pageAnnotators()
+      sentAnnotators = JSON.stringify(annotatorsNow)
+      send({ type: 'settings', scope, ...extra, saved, settings: shown, table: TABLE, defaults: S.defaults(), sources: pageSources(), annotators: annotatorsNow, jev: jev.available() })
+    }
+    // A plain read (`saved: false`): the page keeps a draft being edited over it, as it does for the sources.
+    const entry = {
+      pushAnnotators() {
+        if (JSON.stringify(pageAnnotators()) !== sentAnnotators) sendSettings(false)
+      },
     }
     let closed = false
     page.onClose(() => {
       closed = true
+      settingsPages.delete(entry)
     })
     if (!scope) {
       send({ type: 'fatal', reason: 'Inbox has no settings here: edit them under Settings > Plugins or This Project.' })
@@ -990,6 +1010,7 @@ function createInbox(ctx, opts = {}) {
           // Another window may have saved since this one last read: the page starts from the stored values.
           await readSettings()
           sendSettings(false)
+          if (!closed) settingsPages.add(entry)
           // The sources are still being read: send them again once they are.
           if (!started) void first.then(() => !closed && sendSettings(false))
         } else if (m.type === 'save') {
@@ -1039,7 +1060,15 @@ function createInbox(ctx, opts = {}) {
     placeAgenda()
     // Not awaited: a slow annotator must not hold the first paint or `ccc inbox` (lines fill in on a
     // later publish, when its snapshot answers).
-    if (annotations) void annotations.start().catch((e) => ctx.log.warn(`annotations: ${why(e)}`))
+    // start() subscribes before it returns a promise, so a set that throws there throws here: caught, the
+    // feeds still start.
+    if (annotations) {
+      try {
+        void annotations.start().catch((e) => ctx.log.warn(`annotations: ${why(e)}`))
+      } catch (e) {
+        ctx.log.warn(`annotations: ${why(e)}; the rows show the sources' previews only`)
+      }
+    }
     await sources.start()
     started = true
     updatedAt = now()
@@ -1195,6 +1224,7 @@ function createInbox(ctx, opts = {}) {
 
   function dispose() {
     disposed = true
+    settingsPages.clear()
     sources.dispose()
     if (annotations) annotations.dispose()
     jev.dispose()
