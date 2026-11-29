@@ -286,7 +286,10 @@ function createAnnotations(set, opts = {}) {
     let r = annotators.get(pluginId)
     if (!r) {
       // An event before the onChange that announces its provider: join it now, behind its snapshot.
-      const p = providers().find((x) => x.pluginId === pluginId)
+      const list = providers()
+      // The registry refused the read: the recheck joins it (its snapshot covers this event).
+      if (!list) return readFailed(RECHECK_MS)
+      const p = list.find((x) => x.pluginId === pluginId)
       if (!p) return
       r = join(p)
     }

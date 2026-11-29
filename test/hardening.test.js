@@ -441,3 +441,42 @@ test('a failed read of the feeds keeps the sources', async () => {
   timers.fire()
   assert.deepEqual(warns, [])
 })
+
+test('an event from a provider not yet joined during a failed read throws nothing and is caught up by the recheck', async () => {
+  const ctx = fakeCtx()
+  const { state, set } = breakable(ctx, 'inbox-annotate')
+  const warns = []
+  const timers = fakeTimers()
+  const s = createAnnotations(set, { log: { warn: (m) => warns.push(m) }, callMs: 200, now: () => NOW, timers })
+  await s.start()
+  await settle()
+  state.broken = true
+  ctx.addAnnotator('bronos.fm', fakeAnnotator({ label: 'Summary' }, [ann('m1')]))
+  assert.doesNotThrow(() => ctx.emitAnnotate('bronos.fm', 'annotation', ann('m2')))
+  await settle()
+  assert.equal(timers.delays().length, 1, 'a recheck is pending')
+  state.broken = false
+  timers.fire()
+  await settle()
+  assert.deepEqual(s.list().map((x) => [x.pluginId, x.count]), [['bronos.fm', 1]], 'joined, its snapshot read')
+  s.dispose()
+})
+
+test('a feed event from a provider not yet joined during a failed read throws nothing and is caught up by the recheck', async () => {
+  const ctx = fakeCtx()
+  const { state, set } = breakable(ctx, 'inbox-feed')
+  const timers = fakeTimers()
+  const s = createSources(set, { log: { warn: () => {} }, callMs: 200, timers })
+  await s.start()
+  await settle()
+  state.broken = true
+  ctx.addProvider('bronos.mail', fakeFeedV2(MAIL, [item2('m1')]))
+  assert.doesNotThrow(() => ctx.emitFeed('bronos.mail', 'item', item2('m2')))
+  await settle()
+  assert.equal(timers.delays().length, 1)
+  state.broken = false
+  timers.fire()
+  await settle()
+  assert.deepEqual(s.get('bronos.mail').items.map((i) => i.id), ['m1'])
+  s.dispose()
+})
