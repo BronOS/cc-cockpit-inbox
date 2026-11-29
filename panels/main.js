@@ -16,6 +16,8 @@
 // when its time is up.
 
 let state = null
+/** The annotators' labels of the last state (rowlogic annotatorLabels), for the rows' hover. */
+let annotatorNames = new Map()
 const ui = {
   filter: 'all',
   sel: null,
@@ -147,7 +149,7 @@ function firstLineEl(m) {
 }
 
 function rowEl(r) {
-  const m = rowModel(r, Date.now())
+  const m = rowModel(r, Date.now(), annotatorNames)
   const li = rowShell(m.key, m, m.unread ? 'cc-unread' : '')
   // The meta text in a span of its own: the CSS drops the dot before the first part, and a bare text
   // node is no :first-child, so a mark after it would lose its dot.
@@ -156,9 +158,10 @@ function rowEl(r) {
   if (m.reason) meta.append(el('span', { class: 'reason', text: m.reason }))
   const main = el('div', { class: 'cc-row-main' }, firstLineEl(m))
   // A chat row: the message, then the meta (marks, reason). Others: the meta (from · place), then the preview.
-  if (m.message) main.append(el('span', { class: 'msg', text: m.message, title: m.message }))
+  if (m.message) main.append(el('span', { class: 'msg', text: m.message, title: m.lineTitle || m.message }))
   if (m.meta || m.marks.length || m.reason) main.append(meta)
-  if (m.preview) main.append(el('span', { class: 'preview cc-muted', text: m.preview }))
+  // With an annotator's line the hover says whose line it is, then the raw preview (D4).
+  if (m.preview) main.append(el('span', { class: 'preview cc-muted', text: m.preview, ...(m.lineTitle ? { title: m.lineTitle } : {}) }))
   if (m.labels.length) {
     const labels = el('span', { class: 'labels' })
     for (const l of m.labels) labels.append(el('span', { class: 'cc-chip', text: l }))
@@ -374,6 +377,7 @@ ccPanel.onMessage((m) => {
   if (!m || typeof m !== 'object') return
   if (m.type === 'state') {
     state = m
+    annotatorNames = annotatorLabels(m)
     // The query lives in the host and outlives this page: a reloaded page shows it in the field.
     if (!searchSynced) {
       searchSynced = true

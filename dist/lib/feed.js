@@ -6,10 +6,14 @@
 // renders every string as text; colours are names from a fixed palette, never CSS.
 
 const CAPS = { perSource: 1000, gone: 500, id: 200, rev: 100, preview: 1000, name: 120, address: 254, placeStatus: 60, scope: 120, labels: 20, labelLen: 40, actions: 8, actionLabel: 40, title: 300, label: 24, badge: 6, message: 300 }
+// The annotate contract's caps (design-v2 "The annotate contract"): a line, labels per annotation, the
+// annotations held per annotator (matched or waiting for their item), keys per `cleared`, and the
+// merged labels of a row (the source's 20 plus annotators').
+const ANN_CAPS = { line: 200, labels: 5, held: 5000, cleared: 500, merged: 25 }
 const COLORS = new Set(['green', 'red', 'blue', 'amber', 'violet', 'grey'])
 const KINDS = new Set(['chat', 'mail', 'issues', 'other'])
 const STATES = new Set(['ok', 'signedOut', 'error'])
-const { isObj } = require('./util')
+const { isObj, keyOf } = require('./util')
 /** A one-line string cut to `max` (control characters and newlines become spaces), or null. */
 function text(v, max) {
   if (typeof v !== 'string') return null
@@ -74,12 +78,13 @@ function actionsOf(raw) {
   return out
 }
 
-function labelsOf(raw) {
+/** At most `max` labels (the feed's 20, an annotation's 5, a merged row's 25), cut and de-duplicated. */
+function labelsOf(raw, max = CAPS.labels) {
   if (!Array.isArray(raw)) return []
   const seen = new Set()
   const out = []
   for (const l of raw) {
-    if (out.length >= CAPS.labels) break
+    if (out.length >= max) break
     const t = line(l, CAPS.labelLen)
     // Compared case-insensitively: "Alert" and "alert" are one label (the first spelling is kept).
     if (!t || seen.has(t.toLowerCase())) continue
@@ -208,4 +213,94 @@ function featuresOf(raw) {
   return out
 }
 
-module.exports = { CAPS, describeOf, itemOf, syncOf, goneOf, actReplyOf, featuresOf }
+// ---- the annotate contract (design-v2 "The annotate contract", `inbox-annotate` v1) -------------
+// Another plugin's line and labels for an item. Who annotated is the listener's pluginId (the store's
+// business), never a field here: an `annotator` or `by` in the data is an unknown field, dropped.
+
+/** `describe()` of an annotator: `{ label }` 1-24 characters, else a name built from the plugin id. */
+function annotatorDescOf(raw, pluginId) {
+  const fallback = text(String(pluginId).split('.').pop() || 'Annotator', CAPS.label) || 'Annotator'
+  const label = isObj(raw) ? text(own(raw, 'label'), CAPS.label) : null
+  return { label: label || fallback }
+}
+
+/**
+ * One Annotation: `{ annotation, refused }`. The key (`source`, `id`) and `rev` are required and
+ * refused whole when bad (a non-string rev too); `rev` goes through the same `line(…, CAPS.rev)` as
+ * the item's rev, so an echo of the feed's rev compares equal. `line` is cut at 200, labels as the
+ * source's (at most 5). Unknown fields are dropped. Never throws.
+ */
+function annotationOf(raw) {
+  const bad = { annotation: null, refused: 1 }
+  if (!isObj(raw)) return bad
+  const source = idText(own(raw, 'source'), CAPS.id)
+  const id = idText(own(raw, 'id'), CAPS.id)
+  const rev = line(own(raw, 'rev'), CAPS.rev)
+  if (!source || !id || !rev) return bad
+  const out = { source, id, rev }
+  const l = line(own(raw, 'line'), ANN_CAPS.line)
+  if (l) out.line = l
+  out.labels = labelsOf(own(raw, 'labels'), ANN_CAPS.labels)
+  return { annotation: out, refused: 0 }
+}
+
+/**
+ * A `snapshot()` answer or a `sync` event: `{ annotations, refused, overCap }`, or `annotations: null`
+ * when the answer is not `{ annotations: [] }` (the store keeps what it had). A duplicate key: the first
+ * wins, the rest refused; past 5,000 the first 5,000 stay and the rest count in `overCap`; the scan
+ * stops at twice that (the rest counted, not parsed).
+ */
+function annotationsOf(raw) {
+  if (!isObj(raw) || !Array.isArray(own(raw, 'annotations'))) return { annotations: null, refused: 1, overCap: 0 }
+  const list = own(raw, 'annotations')
+  const seen = new Set()
+  const annotations = []
+  let refused = 0
+  let overCap = 0
+  const scan = Math.min(list.length, ANN_CAPS.held * 2)
+  overCap += list.length - scan
+  for (let i = 0; i < scan; i++) {
+    const { annotation } = annotationOf(list[i])
+    const key = annotation ? keyOf(annotation.source, annotation.id) : null
+    if (!annotation || seen.has(key)) {
+      refused++
+      continue
+    }
+    seen.add(key)
+    if (annotations.length < ANN_CAPS.held) annotations.push(annotation)
+    else overCap++
+  }
+  return { annotations, refused, overCap }
+}
+
+/**
+ * A `cleared` event's data `{ keys: { source, id }[] }`, 1-500: `{ keys, refused, overCap }`, counted
+ * as `goneOf` counts (an empty or missing list is 1 refused; the scan stops at 4 times the cap).
+ */
+function clearedOf(raw) {
+  const ok = isObj(raw) && Array.isArray(own(raw, 'keys'))
+  const list = ok ? own(raw, 'keys') : []
+  const seen = new Set()
+  const keys = []
+  let refused = ok && list.length > 0 ? 0 : 1
+  let overCap = 0
+  const scan = Math.min(list.length, ANN_CAPS.cleared * 4)
+  refused += list.length - scan
+  for (let i = 0; i < scan; i++) {
+    const k = list[i]
+    const source = isObj(k) ? idText(own(k, 'source'), CAPS.id) : null
+    const id = isObj(k) ? idText(own(k, 'id'), CAPS.id) : null
+    if (!source || !id) {
+      refused++
+      continue
+    }
+    const key = keyOf(source, id)
+    if (seen.has(key)) continue
+    seen.add(key)
+    if (keys.length < ANN_CAPS.cleared) keys.push({ source, id })
+    else overCap++
+  }
+  return { keys, refused, overCap }
+}
+
+module.exports = { CAPS, ANN_CAPS, describeOf, itemOf, syncOf, goneOf, actReplyOf, featuresOf, labelsOf, annotatorDescOf, annotationOf, annotationsOf, clearedOf }

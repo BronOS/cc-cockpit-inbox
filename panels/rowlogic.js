@@ -129,11 +129,18 @@ function chatHead(r, message) {
  *   the meta holds only the marks and the reason, since the place and the sender are in the head.
  *   An @mention is a mark ("mentions you").
  * - Any other row: the title, then the meta (from · place), then the preview's first line.
+ * - An annotator's line (`line`, `lineBy`: design-v2 "The annotate contract") is drawn in place of
+ *   the preview's first line, a chat row's message too (D4, A24); the raw text moves to the hover
+ *   (`lineTitle`: "<label> · line by <plugin id>", a newline, the raw preview). `chatHead` still
+ *   reads the raw message: it compares the title with it to name the DM person and the thread.
+ *   `labels` (annotatorLabels) gives each annotator's label; a missing one shows the plugin id.
  * `actions` are the source's (the host left `open` out: it is the row click), then Done and Snooze,
  * which are Inbox's own (`own: true`); a done or snoozed search hit has neither.
  */
-function rowModel(r, now) {
+function rowModel(r, now, labels = new Map()) {
   const chat = r.kind === 'chat'
+  const line = firstLine(r.line)
+  const by = str(r.lineBy)
   const marks = []
   if (chat && r.mentionsMe === true) marks.push('mentions you')
   if (r.back) marks.push('back: new activity')
@@ -143,17 +150,21 @@ function rowModel(r, now) {
   const sourceActions = arr(r.actions)
     .filter((a) => a && typeof a.id === 'string' && a.id !== 'open')
     .map((a) => ({ id: a.id, label: str(a.label) || a.id, own: false }))
-  const message = chat ? firstLine(r.preview) || str(r.title) : ''
+  const raw = chat ? firstLine(r.preview) || str(r.title) : ''
+  // The raw text the hover shows under the line: a chat row's message, else the preview (whole, as cut by the host).
+  const rawText = chat ? str(r.preview) || str(r.title) : str(r.preview)
+  const lineTitle = line ? `${labels.get(by) || by || 'An annotator'} · line by ${by || 'an annotator'}${rawText ? `\n${rawText}` : ''}` : ''
   return {
     key: r.key,
     badge: str(r.badge) || 'FEED',
     color: colorName(r.color),
     source: str(r.label) || str(r.source),
     title: str(r.title),
-    head: chat ? chatHead(r, message) : null,
-    message,
+    head: chat ? chatHead(r, raw) : null,
+    message: chat ? line || raw : '',
     meta: chat ? '' : [fromText(r.from), placeText(r.place)].filter(Boolean).join(' · '),
-    preview: chat ? '' : firstLine(r.preview),
+    preview: chat ? '' : line || firstLine(r.preview),
+    lineTitle,
     when: whenText(r.time, now),
     whenTitle: fullTimeText(r.time),
     labels: arr(r.labels).filter((l) => typeof l === 'string' && l).slice(0, LABELS_SHOWN),
@@ -163,6 +174,13 @@ function rowModel(r, now) {
     canOpen: r.canOpen === true,
     actions: [...sourceActions, ...own],
   }
+}
+
+/** The annotators' labels by plugin id, from the state's `annotators` (each sent once, not per row). */
+function annotatorLabels(state) {
+  const out = new Map()
+  for (const a of arr(state && state.annotators)) if (a && typeof a.pluginId === 'string' && a.pluginId) out.set(a.pluginId, str(a.label) || a.pluginId)
+  return out
 }
 
 /** A Done view row (or a Done search hit no source still has): done when, still in the source or not. */
@@ -423,6 +441,7 @@ if (typeof module !== 'undefined' && module.exports) {
     fromText,
     placeText,
     rowModel,
+    annotatorLabels,
     doneRowModel,
     sourceLine,
     sourceLines,
