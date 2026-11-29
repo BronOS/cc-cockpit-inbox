@@ -79,8 +79,52 @@ const CHAT = { label: 'Chat', badge: 'CHAT', color: 'green', kind: 'chat' }
 const MAIL = { label: 'Mail', badge: 'MAIL', color: 'red', kind: 'mail' }
 const JIRA = { label: 'Jira', badge: 'JIRA', color: 'blue', kind: 'issues' }
 
+/**
+ * A fake `inbox-annotate` v1 provider: `snapshot()` answers `{ annotations: ann.annotations }`;
+ * `ann.hold()` and `ann.throwOn` ('snapshot' | 'describe') as the feed's; `ann.answer` replaces the
+ * whole snapshot answer (a malformed one).
+ */
+function fakeAnnotator(describe = { label: 'Summary' }, annotations = []) {
+  const ann = {
+    annotations,
+    calls: [],
+    throwOn: null,
+    held: null,
+    answer: undefined,
+    hold() {
+      let release
+      const gate = new Promise((r) => (release = r))
+      ann.held = gate
+      return () => release()
+    },
+    impl: {
+      async describe() {
+        ann.calls.push(['describe'])
+        if (ann.throwOn === 'describe') throw new Error('describe broke')
+        return describe
+      },
+      async features() {
+        ann.calls.push(['features'])
+        return []
+      },
+      async snapshot() {
+        ann.calls.push(['snapshot'])
+        if (ann.throwOn === 'snapshot') throw new Error('snapshot broke')
+        const answer = ann.answer !== undefined ? ann.answer : { annotations: structuredClone(ann.annotations) }
+        if (ann.held) {
+          const gate = ann.held
+          ann.held = null
+          await gate
+        }
+        return answer
+      },
+    },
+  }
+  return ann
+}
+
 /** A handle like the app's: every property but `on` is an async method, data copied both ways. */
-function handleOf(getImpl, label) {
+function handleOf(getImpl, label, service = 'inbox-feed') {
   return new Proxy(
     { on: () => () => {} },
     {
@@ -89,8 +133,8 @@ function handleOf(getImpl, label) {
         if (prop === 'then') return undefined
         return async (...args) => {
           const impl = getImpl()
-          if (!impl) throw new Error(`plugin ${label} no longer provides service "inbox-feed"`)
-          if (typeof impl[prop] !== 'function') throw new Error(`service "inbox-feed" (plugin ${label}) has no method "${String(prop)}"`)
+          if (!impl) throw new Error(`plugin ${label} no longer provides service "${service}"`)
+          if (typeof impl[prop] !== 'function') throw new Error(`service "${service}" (plugin ${label}) has no method "${String(prop)}"`)
           return structuredClone(await impl[prop](...structuredClone(args)))
         }
       },
@@ -99,11 +143,11 @@ function handleOf(getImpl, label) {
 }
 
 /**
- * The collector's side of the services API: `useAll('inbox-feed')` lists `providers` (pluginId ->
- * fake feed) in insertion order; `addProvider` / `removeProvider` change the set and fire onChange
- * once per turn; `emitFeed(pluginId, event, data)` reaches `set.on` listeners with the id.
+ * One collected name's set, as the app keeps one per service: its own providers (pluginId -> fake, in
+ * insertion order), event listeners and onChange listeners. Both names have a `sync` event, so an
+ * event reaches only the listeners of its own service, as in the app.
  */
-function fakeServices(ctx, opts) {
+function collectedSet(service) {
   const providers = new Map()
   const eventListeners = []
   const changeListeners = []
@@ -116,39 +160,62 @@ function fakeServices(ctx, opts) {
       for (const fn of changeListeners) fn()
     })
   }
-  ctx.feedListenerCount = () => eventListeners.length + changeListeners.length
-  ctx.addProvider = (pluginId, feed) => {
-    providers.set(pluginId, feed)
-    changed()
+  return {
+    providers,
+    listeners: () => eventListeners.length + changeListeners.length,
+    add(pluginId, p) {
+      providers.set(pluginId, p)
+      changed()
+    },
+    remove(pluginId) {
+      providers.delete(pluginId)
+      changed()
+    },
+    emit(pluginId, event, data = {}) {
+      for (const l of eventListeners) if (l.event === event) queueMicrotask(() => l.fn(structuredClone(data), pluginId))
+    },
+    set: Object.freeze({
+      providers: () => [...providers.keys()].map((pluginId) => ({ pluginId, handle: handleOf(() => providers.get(pluginId)?.impl, pluginId, service) })),
+      on: (event, fn) => {
+        const l = { event, fn }
+        eventListeners.push(l)
+        return () => eventListeners.splice(eventListeners.indexOf(l), 1)
+      },
+      onChange: (fn) => {
+        changeListeners.push(fn)
+        return () => changeListeners.splice(changeListeners.indexOf(fn), 1)
+      },
+    }),
   }
-  ctx.removeProvider = (pluginId) => {
-    providers.delete(pluginId)
-    changed()
-  }
-  ctx.emitFeed = (pluginId, event, data = {}) => {
-    for (const l of eventListeners) if (l.event === event) queueMicrotask(() => l.fn(structuredClone(data), pluginId))
-  }
+}
+
+/**
+ * The collector's side of the services API: `useAll('inbox-feed')` and `useAll('inbox-annotate')`,
+ * one set each. `addProvider` / `removeProvider` / `emitFeed(pluginId, event, data)` for feeds,
+ * `addAnnotator` / `removeAnnotator` / `emitAnnotate` for annotators; a change fires onChange once a
+ * turn. `opts.noAnnotate`: `useAll('inbox-annotate')` throws (an app that refuses the name).
+ */
+function fakeServices(ctx, opts) {
+  const sets = { 'inbox-feed': collectedSet('inbox-feed'), 'inbox-annotate': collectedSet('inbox-annotate') }
+  const feeds = sets['inbox-feed']
+  const annotators = sets['inbox-annotate']
+  ctx.feedListenerCount = () => feeds.listeners() + annotators.listeners()
+  ctx.addProvider = (pluginId, feed) => feeds.add(pluginId, feed)
+  ctx.removeProvider = (pluginId) => feeds.remove(pluginId)
+  ctx.emitFeed = (pluginId, event, data) => feeds.emit(pluginId, event, data)
+  ctx.addAnnotator = (pluginId, ann) => annotators.add(pluginId, ann)
+  ctx.removeAnnotator = (pluginId) => annotators.remove(pluginId)
+  ctx.emitAnnotate = (pluginId, event, data) => annotators.emit(pluginId, event, data)
   const services = {
     useAll(name) {
-      if (name !== 'inbox-feed') throw new Error(`plugin bronos.inbox does not declare service "${name}" in services.collects`)
-      return Object.freeze({
-        providers: () => [...providers.keys()].map((pluginId) => ({ pluginId, handle: handleOf(() => providers.get(pluginId)?.impl, pluginId) })),
-        on: (event, fn) => {
-          const l = { event, fn }
-          eventListeners.push(l)
-          return () => eventListeners.splice(eventListeners.indexOf(l), 1)
-        },
-        onChange: (fn) => {
-          changeListeners.push(fn)
-          return () => changeListeners.splice(changeListeners.indexOf(fn), 1)
-        },
-      })
+      if (!Object.hasOwn(sets, name) || (name === 'inbox-annotate' && opts.noAnnotate)) throw new Error(`plugin bronos.inbox does not declare service "${name}" in services.collects`)
+      return sets[name].set
     },
     use(name) {
       if (name !== 'jev') throw new Error(`plugin bronos.inbox does not declare service "${name}" in services.uses`)
       return handleOf(() => ctx.jev && ctx.jev.impl, 'bronos.jev')
     },
-    available: (name) => (name === 'jev' ? Boolean(ctx.jev) : name === 'inbox-feed' && providers.size > 0),
+    available: (name) => (name === 'jev' ? Boolean(ctx.jev) : Object.hasOwn(sets, name) && sets[name].providers.size > 0),
     provide() {
       throw new Error('Inbox provides nothing')
     },
@@ -399,4 +466,4 @@ function fakeCtx(opts = {}) {
 /** Let queued microtasks and promise continuations run. */
 const flush = () => new Promise((r) => setImmediate(r))
 
-module.exports = { NOW, HOUR, item2, fakeFeedV2, fakeJev, fakeAppStorage, fakeCtx, flush, CHAT, MAIL, JIRA }
+module.exports = { NOW, HOUR, item2, fakeFeedV2, fakeAnnotator, fakeJev, fakeAppStorage, fakeCtx, flush, CHAT, MAIL, JIRA }

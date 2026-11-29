@@ -25,7 +25,7 @@ against that code by a test; if the two differ, the code wins.)
   1-6 ("FJ", shown upper case), `color` one of `green red blue amber violet grey` (a name, never CSS),
   `kind` one of `chat mail issues other` (a fact for the default rules), `scope` 1-120 characters of
   plain text built from the source's settings ("my open issues + review requests").
-- `features()` -> `string[]`. Return `[]`; v2 defines no names.
+- `features()` -> `string[]`. Return `[]`, or `['content']` when you offer `content(id)` (below).
 - `snapshot()` -> `Sync` (below): the full current list from the cache. Inbox calls it at start and
   whenever the provider joins. Await your own first load, then answer; do not call the API here.
 - `act(id, action)` -> `{ ok: true }` or `{ ok: false, message }` (message one line, at most 300). Run
@@ -57,6 +57,54 @@ is an `item`; a missing id is `gone`; chunk `gone` at 500 ids), and right after 
 `sync` when the Sync state (kind or message) changes. Wrap `emit` in try/catch: it must never break a poll.
 Event order of one provider is kept; the last `item` for an id wins. Who sent an event is the plugin id
 the app passes, never a field, so a source cannot place items under another source.
+
+## Optional: full content (`content(id)`, feature `'content'`)
+
+A source may let other plugins (an annotator that summarises items, say) read an item's full text and
+pictures. Inbox itself never calls it; `features()` names it, so no version bump:
+
+```ts
+content(id) -> Promise<FeedContent | null>   // null: not my item, signed out, busy, refused, failed, empty
+interface FeedContent {
+  rev: string                                                          // exactly the item's rev as you last told it
+  parts: { from?: string; time?: number; text: string; self?: true }[] // oldest first
+  images?: { mime: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'; bytes: Uint8Array; name?: string }[]
+}
+```
+
+- The setting "Let other plugins read full items" (key `shareFullItems`, on by default): on, `features()`
+  returns `['content']`; off, leave it out and answer null. Force a `sync` whenever its value changes
+  (callers read `features()` again on each `sync`).
+- Rev: answer only for the rev you last told in an `item` or `sync`. Parts cover what that rev covers
+  (nothing newer from others; the person's own later replies may stay). Cannot produce that rev: null
+  (the next poll's `item` brings the new rev).
+- Text: cap each part (Gmail a message 10,000; Jira the description 10,000, a comment 4,000; Chat a
+  message 2,500), `from` at most 120 (a display name, else the address), then drop the oldest parts
+  whole until the total is at most 50,000 characters, except the first part (the opening message, the
+  description), which is kept. No text at all: null.
+- `self: true` on the messages the signed-in account wrote.
+- Pictures: the newest message's only, at most 4, each at most 716,800 bytes (700 KiB). `bytes` is a
+  copy (`new Uint8Array(buf)`): a pooled `Buffer` would hand the caller the whole pool. The magic bytes
+  must match `mime`; a bad picture is dropped alone, the text kept. Remote images are never fetched.
+- Bounds: one call at a time, 30 a minute, no queue (busy answers null at once); 20 s per call for
+  reads, names and pictures (pictures not fetched by then are left out). A 429 answers null and sets a
+  content-only "not before" (Retry-After, else 60 s); it never touches the poll's backoff or the feed's
+  `sync` state. Only the item's own text: no other thread, no remote resource.
+- Unlike `snapshot()`, `content` may call the API with the source's own sign-in. It is a person's
+  choice, not a boundary: the plugins of a window share one host process.
+
+## Annotations (`inbox-annotate` v1): nothing for a source to do
+
+Inbox also collects `inbox-annotate` v1: any plugin may give an item a one-line summary and labels,
+which the row draws in place of the preview (the preview stays in the hover). Sources do nothing for
+it; the annotator reads the feeds itself. An annotator provides `inbox-annotate` 1: `describe()` ->
+`{ label }` (1-24), `features()` -> `[]`, `snapshot()` -> `{ annotations }`, and emits `annotation`
+(one Annotation), `cleared` (`{ keys: { source, id }[] }`, 1-500) and `sync` (`{ annotations }`, the
+whole set). An Annotation is `{ source, id, rev, line?, labels? }`: `source` the feed's plugin id, `id`
+the item's id, `rev` the item's rev exactly as the feed sent it (shown only while it is the current
+rev), `line` at most 200 characters, `labels` at most 5, each 1-40. Inbox holds at most 5,000 per
+annotator and takes who annotated from the app, never from the data. The full text is in the Inbox
+plugin's `docs/design-v2.md`, "The annotate contract".
 
 ## The item
 
@@ -210,3 +258,4 @@ exports.activate = (ctx) => {
 4. Every item has `id`, `rev`, `title`, `time`, `read`, `actions` (with `open`); caps respected.
 5. Item overlay opened with the `inbox-item` type and `ready: 'manual'`; buttons check the opener.
 6. Tests with a fake `ctx`: item shapes against the table, the diff, `act` refusing unknown ids.
+7. Optional `content(id)`: behind `shareFullItems`, for the told rev only, capped, pictures copied and checked.

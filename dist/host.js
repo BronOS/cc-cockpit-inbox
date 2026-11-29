@@ -32,8 +32,9 @@
 // field table, the sources (label, scope, state, count) and whether a `jev` provider is there; Inbox
 // has no secrets, and nothing else goes to it.
 
-const { actReplyOf } = require('./lib/feed')
+const { actReplyOf, labelsOf, ANN_CAPS } = require('./lib/feed')
 const { createSources } = require('./lib/sources')
+const { createAnnotations } = require('./lib/annotations')
 const { createJev } = require('./lib/jev')
 const { createState, untilOf } = require('./lib/state')
 const { isObj, why, withTimeout, keyOf, SNOOZE_CHOICES, DEFAULT_TIMES } = require('./lib/util')
@@ -45,6 +46,7 @@ const RC = require('./lib/rulescli')
 
 const PANEL = 'main'
 const FEED = 'inbox-feed'
+const ANNOTATE = 'inbox-annotate'
 const ITEM_TYPE = 'inbox-item'
 const DONE_BUTTON = 'inbox-done'
 const CALL_MS = 10000
@@ -208,6 +210,24 @@ function createInbox(ctx, opts = {}) {
       schedulePublish()
     },
   })
+  // The annotate store (design-v2 "The annotate contract"), beside the feeds: any provider of
+  // `inbox-annotate` may give an item a line and labels; Inbox does not know what makes them. An app
+  // whose `useAll` refuses the name runs without it, rows exactly as before (no annotator is the same).
+  let annotations = null
+  try {
+    annotations = createAnnotations(ctx.services.useAll(ANNOTATE), {
+      log: ctx.log,
+      callMs,
+      now,
+      // The cap drops annotations of items Inbox does not hold first: the last build's items.
+      isLive: (key) => view.live.has(key),
+      // A line or labels changed: the next build sees it (labels re-place the item, a line only redraws).
+      onChange: () => schedulePublish(),
+    })
+  } catch (e) {
+    ctx.log.warn(`annotations: ${why(e)}; the rows show the sources' previews only`)
+  }
+
   const jev = createJev({
     store: ctx.appStorage,
     services: ctx.services,
@@ -223,6 +243,43 @@ function createInbox(ctx, opts = {}) {
   // ---- placement ----
 
   /**
+   * raw item -> `{ sig, raw, item, lsig }`: the item with its current annotations merged in (`labels`
+   * the source's first then the annotators', at most 25; `line` and `lineBy` from the first annotator
+   * by plugin id that has a line), kept while neither changes so every build hands out the same
+   * object. `lsig` is the annotators' labels only: placement is redone when it changes, never for a
+   * line alone (a line arriving minutes later must not move the row, since rules with time conditions
+   * would be checked again). An annotation counts only at the item's current rev, line and labels
+   * alike: a reply (new rev) must not keep `needs-reply`. The item's own fields (`preview` first) are
+   * never changed, so rules on them, search over them and Jev's cache (title + preview) are as before.
+   */
+  const merges = new WeakMap()
+  function mergedOf(key, raw) {
+    const anns = annotations ? annotations.at(key) : []
+    let line = null
+    let lineBy = null
+    const extra = []
+    for (const { pluginId, annotation: a } of anns) {
+      if (a.rev !== raw.rev) continue
+      if (line === null && a.line) {
+        line = a.line
+        lineBy = pluginId
+      }
+      extra.push(...a.labels)
+    }
+    if (line === null && !extra.length) return { raw, item: raw, lsig: '' }
+    const sourceLabels = raw.labels || []
+    // The source's labels are already unique, so the merged list starts with them unchanged.
+    const labels = extra.length ? labelsOf([...sourceLabels, ...extra], ANN_CAPS.merged) : sourceLabels
+    const lsig = labels.slice(sourceLabels.length).join('\n')
+    const sig = JSON.stringify([lsig, line, lineBy])
+    const memo = merges.get(raw)
+    if (memo && memo.sig === sig) return memo
+    const m = { sig, raw, lsig, item: { ...raw, labels, ...(line ? { line, lineBy } : {}) } }
+    merges.set(raw, m)
+    return m
+  }
+
+  /**
    * Bring `view` in line with the sources, the Done memory and the rules. Visible items keep their
    * placement unless their object changed (a new copy from the source) or they are dirty; a full
    * placement drops them all and runs inside `jev.sweep`.
@@ -236,7 +293,15 @@ function createInbox(ctx, opts = {}) {
       needFull = true
     }
     const live = new Map()
-    for (const s of list) for (const it of s.items) live.set(keyOf(s.pluginId, it.id), it)
+    const merged = new Map()
+    for (const s of list) {
+      for (const it of s.items) {
+        const key = keyOf(s.pluginId, it.id)
+        const m = mergedOf(key, it)
+        live.set(key, m.item)
+        merged.set(key, m)
+      }
+    }
     const o = { now: t, kindOf: (id) => (descs.get(id) || {}).kind, jevAnswer: jev.answer }
     const full = needFull
     const run = () => {
@@ -251,8 +316,9 @@ function createInbox(ctx, opts = {}) {
           continue
         }
         let p = placed.get(key)
-        if (!p || p.item !== item) {
-          p = { item, placement: placeItem(settings, item, o) }
+        const m = merged.get(key)
+        if (!p || p.raw !== m.raw || p.lsig !== m.lsig) {
+          p = { item, raw: m.raw, lsig: m.lsig, placement: placeItem(settings, item, o) }
           placed.set(key, p)
         }
         visible.push({ key, item, placement: p.placement, back: st.back })
@@ -290,6 +356,10 @@ function createInbox(ctx, opts = {}) {
       id: item.id,
       title: item.title,
       ...(item.preview && fit.preview > 0 ? { preview: cut(item.preview, fit.preview) } : {}),
+      // An annotator's line (mergedOf): drawn in place of the preview, which stays for the hover. Kept
+      // when the budget drops previews: it is what the row shows. `lineBy` is the plugin id; the
+      // state's `annotators` carries each label once.
+      ...(item.line ? { line: item.line, lineBy: item.lineBy } : {}),
       time: item.time,
       ...(item.from ? { from: item.from } : {}),
       ...(item.to ? { to: item.to } : {}),
@@ -382,6 +452,7 @@ function createInbox(ctx, opts = {}) {
       search: searchOut(t, fit),
       undo: lastUndo && t < lastUndo.until ? { label: lastUndo.label, until: lastUndo.until } : null,
       agenda: settings.agenda,
+      annotators: annotations ? annotations.list().map((a) => ({ pluginId: a.pluginId, label: a.label })) : [],
       groupsOpen: openOf(groupsOpen),
       limited,
     }
@@ -658,7 +729,7 @@ function createInbox(ctx, opts = {}) {
   /** The header's refresh: every source's `snapshot()` again. */
   async function refresh() {
     await first
-    await Promise.all(sources.list().map((s) => sources.snapshot(s.pluginId)))
+    await Promise.all([...sources.list().map((s) => sources.snapshot(s.pluginId)), annotations ? annotations.refresh() : null])
     await reloadShared()
     publish()
   }
@@ -825,6 +896,11 @@ function createInbox(ctx, opts = {}) {
     return sources.list().map((s) => ({ ...sourceLine(s), ...(s.message ? { message: s.message } : {}) }))
   }
 
+  /** The annotators as the page lists them (read-only): label, plugin id, how many held, refusals. */
+  function pageAnnotators() {
+    return annotations ? annotations.list().map((a) => ({ pluginId: a.pluginId, label: a.label, count: a.count, refused: a.refused + a.overCap, ...(a.error ? { error: a.error } : {}) })) : []
+  }
+
   /**
    * One rule of a draft tried over the items Inbox shows now (Done and snoozed left out), with cached
    * Jev answers only: how many it would place where it stands (earlier rules take theirs first), how
@@ -897,7 +973,7 @@ function createInbox(ctx, opts = {}) {
     const sendSettings = (saved) => {
       const extra = scope === 'project' ? { useGlobal: projectSettings === null } : {}
       const shown = scope === 'project' ? projectSettings || globalSettings : globalSettings
-      send({ type: 'settings', scope, ...extra, saved, settings: shown, table: TABLE, defaults: S.defaults(), sources: pageSources(), jev: jev.available() })
+      send({ type: 'settings', scope, ...extra, saved, settings: shown, table: TABLE, defaults: S.defaults(), sources: pageSources(), annotators: pageAnnotators(), jev: jev.available() })
     }
     let closed = false
     page.onClose(() => {
@@ -961,6 +1037,9 @@ function createInbox(ctx, opts = {}) {
   const first = (async () => {
     await reloadShared()
     placeAgenda()
+    // Not awaited: a slow annotator must not hold the first paint or `ccc inbox` (lines fill in on a
+    // later publish, when its snapshot answers).
+    if (annotations) void annotations.start().catch((e) => ctx.log.warn(`annotations: ${why(e)}`))
     await sources.start()
     started = true
     updatedAt = now()
@@ -977,7 +1056,7 @@ function createInbox(ctx, opts = {}) {
     const out = []
     for (const g of view.groups) {
       for (const r of g.rows) {
-        out.push({ key: r.key, item: r.item, pluginId: r.item.source, id: r.item.id, title: r.item.title, badge: descOf(r.item.source).badge, group: g.name, groupId: g.id, reason: r.placement.reason, at: r.item.time })
+        out.push({ key: r.key, item: r.item, pluginId: r.item.source, id: r.item.id, title: r.item.title, badge: descOf(r.item.source).badge, group: g.name, groupId: g.id, reason: r.placement.reason, at: r.item.time, ...(r.item.line ? { line: r.item.line, lineBy: r.item.lineBy } : {}) })
       }
     }
     return out
@@ -1117,6 +1196,7 @@ function createInbox(ctx, opts = {}) {
   function dispose() {
     disposed = true
     sources.dispose()
+    if (annotations) annotations.dispose()
     jev.dispose()
     disposeAll()
   }

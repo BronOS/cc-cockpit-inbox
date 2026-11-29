@@ -519,8 +519,9 @@ test('dispose removes every listener, provider, timer, command and subscription;
   const { ctx, inbox } = setup({ feeds: { 'bronos.mail': mailFeed([item2('m1')]) } })
   await inbox.first
   const live = ctx.live()
-  // One of each, and the feed's four event subscriptions (onChange, item, gone, sync).
-  assert.deepEqual(live, { panel: 1, actions: 1, overlay: 1, timers: 1, cli: true, feed: 4, settingsPage: 1 })
+  // One of each, the feed's four event subscriptions (onChange, item, gone, sync) and the annotate
+  // set's four (onChange, annotation, cleared, sync).
+  assert.deepEqual(live, { panel: 1, actions: 1, overlay: 1, timers: 1, cli: true, feed: 8, settingsPage: 1 })
   inbox.dispose()
   assert.deepEqual(ctx.live(), { ...idle, feed: 0 })
 

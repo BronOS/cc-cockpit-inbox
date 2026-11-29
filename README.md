@@ -163,6 +163,21 @@ for it. The contract, in short (full text in [docs/design-v2.md](docs/design-v2.
 The plugin ships a Claude skill, `inbox-source`, with this contract in full (`skills/inbox-source/`),
 so a Claude tab asked to write a source learns it unprompted.
 
+A source may also offer the optional `content(id)` (feature `'content'`): an item's full text and
+pictures for other plugins, behind its own "Let other plugins read full items" setting (on by
+default). Inbox never calls it.
+
+## Annotations
+
+Any plugin that provides `inbox-annotate`, version 1, can give rows a one-line summary and labels;
+Inbox does not know what makes them. The row draws the line in place of the preview (a chat row's
+message too) and its hover says whose line it is, then the source's own preview. The annotator's
+labels (`needs-reply`, say) join the source's for rules and search. A line counts only for the
+message it was made for: after a new message the row shows its preview until the annotator catches
+up. With no annotator, or with it paused or removed, the rows are as before. The annotators are
+listed on the settings page; the contract is in [docs/design-v2.md](docs/design-v2.md) ("The
+annotate contract").
+
 ## Development
 
 The plugin is plain JavaScript with no build and no dependencies. `npm test` runs the node:test

@@ -256,7 +256,7 @@ function setup(o = {}) {
   return { ctx, clock, inbox }
 }
 
-test('host: the page gets the settings, the field table, the defaults, the sources and Jev availability; nothing else', async () => {
+test('host: the page gets the settings, the field table, the defaults, the sources, the annotators and Jev availability; nothing else', async () => {
   const chat = fakeFeedV2({ ...CHAT, scope: 'team@example.com' }, [item2('c1'), item2('c2')])
   const { ctx, inbox } = setup({ feeds: { 'p.chat': chat } })
   await inbox.first
@@ -264,7 +264,8 @@ test('host: the page gets the settings, the field table, the defaults, the sourc
   const page = ctx.openSettingsPage()
   await page.send({ type: 'ready' })
   const m = page.last('settings')
-  assert.deepEqual(Object.keys(m).sort(), ['defaults', 'jev', 'saved', 'scope', 'settings', 'sources', 'table', 'type'])
+  assert.deepEqual(Object.keys(m).sort(), ['annotators', 'defaults', 'jev', 'saved', 'scope', 'settings', 'sources', 'table', 'type'])
+  assert.deepEqual(m.annotators, [])
   assert.equal(m.scope, 'app')
   assert.equal(m.saved, false)
   assert.deepEqual(m.settings, S.defaults())
@@ -443,7 +444,7 @@ test('host, project scope: with no set of its own the page gets the global set, 
   const page = ctx.openSettingsPage('project')
   await page.send({ type: 'ready' })
   const m = page.last('settings')
-  assert.deepEqual(Object.keys(m).sort(), ['defaults', 'jev', 'saved', 'scope', 'settings', 'sources', 'table', 'type', 'useGlobal'])
+  assert.deepEqual(Object.keys(m).sort(), ['annotators', 'defaults', 'jev', 'saved', 'scope', 'settings', 'sources', 'table', 'type', 'useGlobal'])
   assert.equal(m.scope, 'project')
   assert.equal(m.useGlobal, true)
   assert.deepEqual(m.settings, global)
@@ -561,3 +562,9 @@ test('logic.js and index.js share one global scope as classic scripts: no top-le
   assert.deepEqual([...a].filter((n) => b.has(n)), [])
 })
 
+test('an annotator line on the page: label, count, refusals and a failed snapshot; the note names no plugin', () => {
+  assert.deepEqual(L.annotatorRow({ pluginId: 'bronos.fm', label: 'Summary', count: 3 }), { label: 'Summary', id: 'bronos.fm', meta: '3 annotations', problem: false })
+  assert.deepEqual(L.annotatorRow({ pluginId: 'bronos.fm', label: 'Summary', count: 1, refused: 2, error: 'Summary: snapshot broke' }), { label: 'Summary', id: 'bronos.fm', meta: '1 annotation · 2 refused · Summary: snapshot broke', problem: true })
+  assert.deepEqual(L.annotatorRow({ pluginId: 'x.y', count: 'x', refused: -1 }), { label: 'x.y', id: 'x.y', meta: '0 annotations', problem: false })
+  assert.doesNotMatch(L.ANNOTATOR_NOTE, /\bfm\b|FM|Foundation|Apple/)
+})

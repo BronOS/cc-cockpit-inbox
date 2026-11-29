@@ -28,6 +28,7 @@ const page = {
   table: null,
   defaults: null,
   sources: [],
+  annotators: [],
   jevOn: false,
   open: null,
   error: null,
@@ -365,6 +366,18 @@ function sourcesCard() {
   return section('Sources', SOURCE_NOTE, body)
 }
 
+/** The annotators (read-only), only when there is one: Inbox works the same without any. */
+function annotatorsCard() {
+  if (!page.annotators.length) return null
+  const body = el('ul', { class: 'cc-settings-grid sources', 'aria-label': 'Annotators' })
+  for (const a of page.annotators) {
+    const m = annotatorRow(a)
+    body.append(el('li', { class: 'cc-settings-item' },
+      el('div', { class: 'cc-row-main' }, el('span', { class: 'cc-row-title', text: m.label, title: m.id }), el('span', { class: m.problem ? 'cc-row-meta cc-error' : 'cc-row-meta', text: `${m.id} · ${m.meta}` }))))
+  }
+  return section('Annotators', ANNOTATOR_NOTE, body)
+}
+
 function agendaCard() {
   const box = el('div', { class: 'agenda', role: 'radiogroup', 'aria-label': 'Agenda' })
   for (const c of AGENDA_CHOICES) {
@@ -482,8 +495,9 @@ function render() {
   if (page.error) error.append(el('div', { class: 'cc-error-line', role: 'alert', text: page.error }))
   const mode = pageMode(page.scope, page.useGlobal)
   if (mode.switch) main.append(setCard())
-  if (mode.editable) main.append(groupsCard(), rulesCard(), sourcesCard(), agendaCard(), overlayCard())
-  else main.append(readonlyGroupsCard(page.draft), readonlyRulesCard(page.draft), sourcesCard(), readonlyAgendaCard(page.draft), readonlyOverlayCard(page.draft))
+  const annotators = annotatorsCard()
+  if (mode.editable) main.append(groupsCard(), rulesCard(), sourcesCard(), ...(annotators ? [annotators] : []), agendaCard(), overlayCard())
+  else main.append(readonlyGroupsCard(page.draft), readonlyRulesCard(page.draft), sourcesCard(), ...(annotators ? [annotators] : []), readonlyAgendaCard(page.draft), readonlyOverlayCard(page.draft))
   if (focus) {
     const n = document.querySelector(`[data-f="${CSS.escape(focus)}"]`)
     // Scrolled to only when it moved there: a redraw keeps the view where it was.
@@ -499,6 +513,7 @@ ccPanel.onMessage((m) => {
     page.table = m.table
     page.defaults = m.defaults || null
     page.sources = Array.isArray(m.sources) ? m.sources : []
+    page.annotators = Array.isArray(m.annotators) ? m.annotators : []
     page.jevOn = m.jev === true
     page.scope = m.scope === 'project' ? 'project' : 'app'
     const wasGlobal = page.useGlobal

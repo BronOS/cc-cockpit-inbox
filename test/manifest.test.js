@@ -53,9 +53,9 @@ test('the manifest: id, api, entry points exist, the CLI, the panel with the age
   assert.equal(manifest.contributes.settings.app, undefined, 'no schema form: the rules editor is the page')
 })
 
-test('services: uses inbox-feed 2 and jev 1 (no calendar), collects inbox-feed (a subset of uses), provides nothing', () => {
-  assert.deepEqual(manifest.services.uses, { 'inbox-feed': 2, jev: 1 })
-  assert.deepEqual(manifest.services.collects, ['inbox-feed'])
+test('services: uses inbox-feed 2, inbox-annotate 1 and jev 1 (no calendar), collects both inbox names (a subset of uses), provides nothing', () => {
+  assert.deepEqual(manifest.services.uses, { 'inbox-feed': 2, 'inbox-annotate': 1, jev: 1 })
+  assert.deepEqual(manifest.services.collects, ['inbox-feed', 'inbox-annotate'])
   for (const name of manifest.services.collects) assert.ok(Object.hasOwn(manifest.services.uses, name), name)
   assert.equal(manifest.services.provides, undefined)
 })

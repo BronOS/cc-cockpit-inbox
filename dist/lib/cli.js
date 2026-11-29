@@ -8,6 +8,8 @@ const { SNOOZE_CHOICES } = require('./util')
 const MAX_ROWS = 50
 const MAX_TITLE = 120
 const MAX_REASON = 240
+// An annotator's line: its contract caps it at 200.
+const MAX_LINE = 200
 const CHOICES = SNOOZE_CHOICES
 const CAL_REF = 'calendar'
 
@@ -95,6 +97,8 @@ function formatList(rows, now, setName = null) {
       out.push(`${oneLine(r.group, 40) || '-'} (${totals.get(r.groupId)})`)
     }
     out.push(`${i + 1}. [${oneLine(r.badge, 12)}] ${oneLine(r.title, MAX_TITLE)} (${age(r.at, now)}) ${refOf(r)}`)
+    // An annotator's line (the row's line in the panel), with who wrote it: another plugin's text.
+    if (r.line) out.push(`     line: ${oneLine(r.line, MAX_LINE)} (by ${oneLine(r.lineBy, 80)})`)
     if (r.reason) out.push(`     ${oneLine(r.reason, MAX_REASON)}`)
   })
   return `${out.join('\n')}\n`

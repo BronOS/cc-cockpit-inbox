@@ -1,6 +1,7 @@
 'use strict'
 // Search over everything Inbox knows (design-v2 "Inbox's own memory" / the panel's `/`): a
-// case-insensitive substring over title, preview, from, place and labels of every item, whatever
+// case-insensitive substring over title, preview, from, place, labels and an annotator's line (the
+// host's merged item carries a line only while it is current) of every item, whatever
 // group it is in (Rest included) and Done ones too, which are marked. Plain substring, no regex
 // (the query is typed by the person but runs over up to 1000 items per source). Pure.
 
@@ -15,6 +16,7 @@ function fieldsOf(item) {
   if (item.from) out.push(item.from.name, item.from.address)
   if (item.place) out.push(item.place.kind, item.place.name, item.place.status)
   if (Array.isArray(item.labels)) out.push(...item.labels)
+  if (item.line) out.push(item.line)
   return out.filter((v) => typeof v === 'string' && v !== '')
 }
 

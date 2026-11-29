@@ -34,6 +34,8 @@ const AGENDA_CHOICES = Object.freeze([
   { value: 'off', label: 'Off' },
 ])
 const DEFAULT_MIN = 0.8
+// Inbox does not know what annotates: the note names no plugin.
+const ANNOTATOR_NOTE = 'Plugins that add a one-line summary and labels to the rows. A line shows only for the message it was made for; the hover keeps the source’s own preview. Pause or remove the plugin to go back to previews.'
 const SOURCE_NOTE = 'To keep a source out of the list, add a rule "source is <its id>" to Rest, or turn its feed off in that plugin’s own settings.'
 
 const copy = (v) => JSON.parse(JSON.stringify(v))
@@ -403,6 +405,17 @@ function sourceRow(s) {
   return { label: str(s.label) || str(s.pluginId), id: str(s.pluginId), badge: str(s.badge), meta: meta.join(' · '), problem: state !== 'ok' }
 }
 
+/**
+ * An annotator line, read-only: label, then how many annotations it gave, refusals and a failed
+ * snapshot (design-v2 "The annotate contract": refusals are counted here, not on the panel).
+ */
+function annotatorRow(a) {
+  const n = Number.isFinite(a.count) && a.count > 0 ? a.count : 0
+  const refused = Number.isFinite(a.refused) && a.refused > 0 ? a.refused : 0
+  const meta = [`${n} ${n === 1 ? 'annotation' : 'annotations'}`, refused ? `${refused} refused` : '', str(a.error)].filter(Boolean)
+  return { label: str(a.label) || str(a.pluginId), id: str(a.pluginId), meta: meta.join(' · '), problem: refused > 0 || Boolean(str(a.error)) }
+}
+
 // ---- a project's page (scope `project`) ----
 
 /** The words of the project page's "Use the global rules" switch, by its state. */
@@ -439,6 +452,7 @@ if (typeof module !== 'undefined' && module.exports) {
     AGENDA_CHOICES,
     DEFAULT_MIN,
     SOURCE_NOTE,
+    ANNOTATOR_NOTE,
     draftOf,
     isDirty,
     mintId,
@@ -476,6 +490,7 @@ if (typeof module !== 'undefined' && module.exports) {
     ruleNote,
     testText,
     sourceRow,
+    annotatorRow,
     SET_TEXT,
     pageMode,
     groupLine,
