@@ -179,6 +179,27 @@ up. With no annotator, or with it paused or removed, the rows are as before. The
 listed on the settings page; the contract is in [docs/design-v2.md](docs/design-v2.md) ("The
 annotate contract").
 
+## Services it provides
+
+Inbox provides the `inbox` service (v1) to the other plugins of the project, for a plugin that tells the
+person about new items (Speak reads them aloud). Nothing to set up; on an app without `provide` Inbox works
+as before.
+
+- `groups()`: the groups in force in this window, `[{ id, name }]` in order, Rest last.
+- The event `new`, once per item and rev, when a row becomes visible that is news:
+  `{ key, source, sourceLabel, kind, group, groupName, title, from, line, time, mentionsMe }`. `key` is
+  `<source>:<id>:<rev>` (the same in every window); `group` is a group id; `from` the sender's name (or
+  address), else null; `line` the annotator's summary of that rev, else null.
+- News means: not read, not done or snoozed, at most 15 minutes old by its time, and not seen before at
+  that rev. Nothing is said for what a source holds when Inbox starts or when the source joins (its
+  first snapshot), nor for a re-sync, a refresh or an undo that brings back what Inbox had. A reply
+  (a new rev) is news again.
+- With an annotator installed, the event waits up to 20 s for the summary line; a row whose group still
+  waits for a Jev answer waits the same 20 s. The row is checked again just before the event (gone,
+  read, done, snoozed: nothing is said).
+- Every project window runs its own Inbox and emits its own events, each placed by that window's rules: a
+  listener dedups by `key`.
+
 ## Development
 
 The plugin is plain JavaScript with no build and no dependencies. `npm test` runs the node:test

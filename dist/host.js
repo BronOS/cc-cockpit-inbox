@@ -5,7 +5,7 @@
 //   sources (lib/sources.js: snapshot, item / gone / sync events)
 //     → rules (lib/rules.js, Jev answers from lib/jev.js) → groups → one `state` message to the panel
 //   Done and snooze (lib/state.js), search (lib/search.js), settings (lib/settings.js), `ccc inbox` (lib/cli.js;
-//   its `rules` and `groups` commands in lib/rulescli.js)
+//   its `rules` and `groups` commands in lib/rulescli.js), the `inbox` service's groups and `new` event (lib/fresh.js)
 //
 // Placement: an item keeps its placement until something about it changes, so the list does not move
 // under the person's hand. Rules re-run for one item when its source sends a new copy of it (`item`, or
@@ -37,6 +37,7 @@ const { createSources } = require('./lib/sources')
 const { createAnnotations } = require('./lib/annotations')
 const { createJev } = require('./lib/jev')
 const { createState, untilOf } = require('./lib/state')
+const { createFresh } = require('./lib/fresh')
 const { isObj, why, withTimeout, failureOf, keyOf, SNOOZE_CHOICES, DEFAULT_TIMES } = require('./lib/util')
 const { placeItem, traceItem, checkRule, byTime, REST, FIELDS, KINDS, TO, MAX_IN, MAX_VALUE, MAX_MINUTES } = require('./lib/rules')
 const { search } = require('./lib/search')
@@ -48,6 +49,8 @@ const PANEL = 'main'
 const FEED = 'inbox-feed'
 const ANNOTATE = 'inbox-annotate'
 const ITEM_TYPE = 'inbox-item'
+// The service Inbox provides (README "Services it provides"): the groups in force and a `new` event.
+const SERVICE = 'inbox'
 const DONE_BUTTON = 'inbox-done'
 const CALL_MS = 10000
 // How long `ccc inbox` waits for the first read (the plugin command limit is 30 s).
@@ -520,6 +523,7 @@ function createInbox(ctx, opts = {}) {
     if (disposed || !started) return
     const t = now()
     build(t)
+    announceNew(t)
     header()
     try {
       const s = fittedSnapshot(t)
@@ -553,6 +557,57 @@ function createInbox(ctx, opts = {}) {
       publishQueued = false
       publish()
     })
+  }
+
+  // ---- the `inbox` service: groups and the `new` event (lib/fresh.js) ----
+
+  // Only on an app that can provide and emit (Calendar's check); an older one runs Inbox as before.
+  const canProvide = typeof ctx.services.provide === 'function' && typeof ctx.services.emit === 'function'
+  const fresh = canProvide ? createFresh({ timers: opts.timers, onDue: () => schedulePublish() }) : null
+
+  /** The groups in force as the panel has them, Rest last (build() adds it when the set has none). */
+  function groupsOut() {
+    const out = settings.groups.map((g) => ({ id: g.id, name: g.name }))
+    if (!out.some((g) => g.id === REST)) out.push({ id: REST, name: 'Rest' })
+    return out
+  }
+
+  /**
+   * After each build (publish only, so `ccc inbox` and a rule test never emit): the rows that became
+   * news. Its trouble is logged and never stops the panel.
+   */
+  function announceNew(t) {
+    if (!fresh) return
+    try {
+      const rows = []
+      const shown = new Set()
+      for (const g of view.groups) {
+        for (const r of g.rows) {
+          shown.add(r.key)
+          rows.push({ item: r.item, group: g.id, groupName: g.name, jevPending: r.placement.jev === 'pending' })
+        }
+      }
+      const hidden = []
+      for (const [key, item] of view.live) if (!shown.has(key)) hidden.push(item)
+      const events = fresh.observe(t, {
+        sources: view.list.map((s) => ({ pluginId: s.pluginId, pending: s.pending })),
+        rows,
+        hidden,
+        descOf: (id) => descOf(id),
+        annotated: Boolean(annotations && annotations.list().length),
+      })
+      for (const e of events) ctx.services.emit(SERVICE, 'new', e)
+    } catch (e) {
+      ctx.log.warn(`new items: ${why(e)}`)
+    }
+  }
+
+  if (canProvide) {
+    try {
+      ctx.services.provide(SERVICE, { groups: async () => groupsOut() })
+    } catch (e) {
+      ctx.log.warn(`provide ${SERVICE}: ${why(e)}`)
+    }
   }
 
   // ---- settings and shared state ----
@@ -1236,6 +1291,7 @@ function createInbox(ctx, opts = {}) {
     disposed = true
     settingsPages.clear()
     sources.dispose()
+    if (fresh) fresh.dispose()
     if (annotations) annotations.dispose()
     jev.dispose()
     disposeAll()
