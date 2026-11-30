@@ -218,15 +218,23 @@ function fakeServices(ctx, opts) {
       return handleOf(() => ctx.jev && ctx.jev.impl, 'bronos.jev')
     },
     available: (name) => (name === 'jev' ? Boolean(ctx.jev) : Object.hasOwn(sets, name) && sets[name].providers.size > 0),
-    provide() {
-      throw new Error('Inbox provides nothing')
+    // Inbox provides `inbox` (groups, the `new` event): recorded as the app would deliver them (copies).
+    provide(name, impl) {
+      if (name !== 'inbox') throw new Error(`plugin bronos.inbox does not declare service "${name}" in services.provides`)
+      ctx.provided[name] = impl
     },
-    emit() {
-      throw new Error('Inbox provides nothing')
+    emit(name, event, data) {
+      if (name !== 'inbox') throw new Error(`plugin bronos.inbox does not provide service "${name}"`)
+      ctx.emitted.push({ name, event, data: structuredClone(data) })
     },
     caller: () => undefined,
   }
   if (opts.old || (opts.missing || []).includes('useAll')) delete services.useAll
+  // `opts.noProvide`: an app whose services have no provide and emit (Inbox must run on as before).
+  if (opts.noProvide) {
+    delete services.provide
+    delete services.emit
+  }
   return services
 }
 
@@ -322,6 +330,10 @@ function fakeCtx(opts = {}) {
     headers: [],
     slotPlacements: [],
     overlayButtons: new Map(),
+    provided: {},
+    emitted: [],
+    /** The `new` events emitted so far (data only). */
+    news: () => ctx.emitted.filter((e) => e.event === 'new').map((e) => e.data),
     appStorage: opts.appStorage || fakeAppStorage(),
     storage: fakeAppStorage(),
     log: {

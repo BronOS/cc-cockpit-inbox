@@ -769,3 +769,186 @@ test('a project set written to the store is picked up on the next read like a gl
   assert.deepEqual(groups(ctx), { mail: ['m1'] })
   inbox.dispose()
 })
+
+// ---- the `inbox` service: groups and the `new` event ----
+
+const { fakeAnnotator } = require('./fakes')
+/** A host with its own timers for the `new` event's wait (the stores' `timers`), beside Jev's. */
+function newsSetup(o = {}) {
+  const ctx = o.ctx || fakeCtx(o.ctxOpts)
+  const clock = { t: o.t ?? NOW }
+  for (const [id, feed] of Object.entries(o.feeds || {})) ctx.addProvider(id, feed)
+  for (const [id, ann] of Object.entries(o.annotators || {})) ctx.addAnnotator(id, ann)
+  const timers = fakeTimers()
+  const waits = fakeTimers()
+  const inbox = createInbox(ctx, { now: () => clock.t, callMs: 200, jevTimers: timers, timers: waits })
+  return { ctx, clock, timers, waits, inbox }
+}
+const recent = (id, o = {}) => item2(id, { time: NOW - MIN, ...o })
+
+test('new: a cold start with 50 items says nothing; one arriving a minute later is said once, as the contract has it', { timeout: 5000 }, async () => {
+  const mail = mailFeed(Array.from({ length: 50 }, (_, i) => recent(`m${i}`)))
+  const { ctx, clock, inbox } = newsSetup({ feeds: { 'bronos.mail': mail } })
+  await inbox.first
+  await settle()
+  assert.deepEqual(ctx.news(), [])
+  // `ccc inbox` and a rule test build the list too, but only a publish emits.
+  await ctx.runCli(['list'])
+  assert.deepEqual(ctx.news(), [])
+  clock.t = NOW + MIN
+  ctx.emitFeed('bronos.mail', 'item', recent('new1', { time: NOW + MIN, title: 'The contract is signed', extra: { from: { name: 'Ann Example', address: 'ann@example.com' }, mentionsMe: true } }))
+  await settle()
+  assert.deepEqual(ctx.news(), [{ key: 'bronos.mail:new1:new1-r1', source: 'bronos.mail', sourceLabel: 'Mail', kind: 'mail', group: 'mail', groupName: 'Mail', title: 'The contract is signed', from: 'Ann Example', line: null, time: NOW + MIN, mentionsMe: true }])
+  await inbox.tick()
+  ctx.emitFeed('bronos.mail', 'item', recent('new1', { time: NOW + MIN, title: 'The contract is signed (edited)' }))
+  await settle()
+  assert.equal(ctx.news().length, 1, 'the same rev again is not news')
+  inbox.dispose()
+})
+
+test('new: a re-sync, a refresh snapshot or a source joining later re-adds known items silently', { timeout: 5000 }, async () => {
+  const items = [recent('m1'), recent('m2')]
+  const mail = mailFeed(items)
+  const { ctx, inbox } = newsSetup({ feeds: { 'bronos.mail': mail } })
+  await inbox.first
+  await settle()
+  ctx.emitFeed('bronos.mail', 'sync', { items: structuredClone(items), state: 'ok' })
+  await settle()
+  await inbox.refresh()
+  await settle()
+  ctx.emitFeed('bronos.mail', 'sync', { items: [], state: 'signedOut', message: 'Signed out' })
+  ctx.emitFeed('bronos.mail', 'sync', { items: structuredClone(items), state: 'ok' })
+  await settle()
+  ctx.addProvider('bronos.chat', chatFeed([recent('c1'), recent('c2')]))
+  await settle()
+  assert.deepEqual(ctx.news(), [])
+  ctx.emitFeed('bronos.chat', 'item', recent('c3'))
+  await settle()
+  assert.deepEqual(ctx.news().map((e) => e.key), ['bronos.chat:c3:c3-r1'])
+  inbox.dispose()
+})
+
+test('new: never old, read, done or snoozed; a woken snooze is not news, a reply is', { timeout: 5000 }, async () => {
+  const mail = mailFeed([recent('d1'), recent('s1')])
+  const { ctx, clock, inbox } = newsSetup({ feeds: { 'bronos.mail': mail } })
+  await inbox.first
+  await settle()
+  ctx.emitFeed('bronos.mail', 'item', item2('old', { time: NOW - 16 * MIN }))
+  ctx.emitFeed('bronos.mail', 'item', recent('read', { read: true }))
+  await settle()
+  await ctx.sendPanel({ type: 'done', key: rowOf(ctx, 'd1').key })
+  await ctx.sendPanel({ type: 'snooze', key: rowOf(ctx, 's1').key, choice: '1h' })
+  await settle()
+  clock.t = NOW + 61 * MIN
+  await inbox.tick()
+  assert.ok(rowOf(ctx, 's1'), 'the snooze woke')
+  assert.deepEqual(ctx.news(), [], 'old, read, and a woken snooze at the same rev')
+  ctx.emitFeed('bronos.mail', 'item', recent('d1', { rev: 'd1-r2', time: clock.t - MIN }))
+  await settle()
+  assert.deepEqual(ctx.news().map((e) => e.key), ['bronos.mail:d1:d1-r2'], 'a reply brings the done item back as news')
+  inbox.dispose()
+})
+
+test('new: with an annotator it waits for the line of that rev, else emits with line null at 20 s', { timeout: 5000 }, async () => {
+  const mail = mailFeed([])
+  const fm = fakeAnnotator({ label: 'Summary' }, [])
+  const { ctx, waits, inbox } = newsSetup({ feeds: { 'bronos.mail': mail }, annotators: { 'bronos.fm': fm } })
+  await inbox.first
+  await settle()
+  ctx.emitFeed('bronos.mail', 'item', recent('a'))
+  ctx.emitFeed('bronos.mail', 'item', recent('b'))
+  await settle()
+  assert.deepEqual(ctx.news(), [], 'both wait for a line')
+  ctx.emitAnnotate('bronos.fm', 'annotation', { source: 'bronos.mail', id: 'a', rev: 'a-r1', line: 'Ann wants a yes by Friday', labels: [] })
+  await settle()
+  assert.deepEqual(ctx.news().map((e) => [e.key, e.line]), [['bronos.mail:a:a-r1', 'Ann wants a yes by Friday']])
+  waits.fire(20000)
+  await settle()
+  assert.deepEqual(ctx.news().map((e) => [e.key, e.line]), [['bronos.mail:a:a-r1', 'Ann wants a yes by Friday']], 'the timer only asks for a build: the clock has not moved')
+  inbox.dispose()
+})
+
+test('new: the 20 s wait runs out on the clock, then the row is said without a line', { timeout: 5000 }, async () => {
+  const { ctx, clock, waits, inbox } = newsSetup({ feeds: { 'bronos.mail': mailFeed([]) }, annotators: { 'bronos.fm': fakeAnnotator({ label: 'Summary' }, []) } })
+  await inbox.first
+  await settle()
+  ctx.emitFeed('bronos.mail', 'item', recent('b'))
+  await settle()
+  clock.t = NOW + 20000
+  waits.fire(20000)
+  await settle()
+  assert.deepEqual(ctx.news().map((e) => [e.key, e.line]), [['bronos.mail:b:b-r1', null]])
+  inbox.dispose()
+})
+
+test('new: a source whose first snapshot failed seeds its first good one; only what comes after is news', { timeout: 5000 }, async () => {
+  const mail = mailFeed([recent('m1'), recent('m2'), recent('m3')])
+  mail.throwOn = 'snapshot'
+  const { ctx, clock, inbox } = newsSetup({ feeds: { 'bronos.mail': mail } })
+  await inbox.first
+  await settle()
+  mail.throwOn = null
+  await inbox.refresh()
+  await settle()
+  assert.ok(rowOf(ctx, 'm1'), 'the good snapshot is listed')
+  assert.deepEqual(ctx.news(), [], 'three recent unread items, none of them news')
+  clock.t = NOW + MIN
+  ctx.emitFeed('bronos.mail', 'item', recent('m4', { time: NOW + MIN }))
+  await settle()
+  assert.deepEqual(ctx.news().map((e) => e.key), ['bronos.mail:m4:m4-r1'])
+  inbox.dispose()
+})
+
+test('new: an emit that throws loses that event only; the rest of the build is still emitted', { timeout: 5000 }, async () => {
+  const mail = mailFeed([recent('m1')])
+  const { ctx, inbox } = newsSetup({ feeds: { 'bronos.mail': mail } })
+  await inbox.first
+  await settle()
+  const emit = ctx.services.emit
+  let calls = 0
+  ctx.services.emit = (...a) => {
+    if (++calls === 1) throw new Error('the host refused (test)')
+    return emit(...a)
+  }
+  ctx.emitFeed('bronos.mail', 'sync', { items: [recent('m1'), recent('n1'), recent('n2')], state: 'ok' })
+  await settle()
+  assert.equal(calls, 2, 'both in one build')
+  assert.equal(ctx.news().length, 1)
+  assert.ok(ctx.logs.some(([lv, m]) => lv === 'warn' && /new items: emit bronos\.mail:n\d:n\d-r1: the host refused/.test(m)), JSON.stringify(ctx.logs))
+  inbox.dispose()
+})
+
+test('new: a placement pending on Jev waits for the answer and is said in its group', { timeout: 5000 }, async () => {
+  const store = fakeAppStorage()
+  await S.saveSettings(store, withBoss())
+  const jev = fakeJev((it) => (it.text.startsWith('Urgent') ? 0.95 : 0.1))
+  const { ctx, timers, inbox } = newsSetup({ ctx: fakeCtx({ appStorage: store, jev }), feeds: { 'bronos.mail': mailFeed([]) } })
+  await inbox.first
+  await settle()
+  ctx.emitFeed('bronos.mail', 'item', recent('u1', { title: 'Urgent: the release' }))
+  await settle()
+  assert.equal(rowOf(ctx, 'u1').jev, 'pending')
+  assert.deepEqual(ctx.news(), [])
+  timers.fire()
+  await settle()
+  assert.deepEqual(ctx.news().map((e) => [e.key, e.group, e.groupName]), [['bronos.mail:u1:u1-r1', 'now', 'Now']])
+  inbox.dispose()
+})
+
+test('the inbox service: groups() is the set in force with Rest last; an app with no provide runs as before', { timeout: 5000 }, async () => {
+  const { ctx, inbox } = newsSetup({ feeds: { 'bronos.mail': mailFeed([recent('m1')]) } })
+  await inbox.first
+  assert.deepEqual(await ctx.provided.inbox.groups(), [{ id: 'now', name: 'Now' }, { id: 'chat', name: 'Chat' }, { id: 'mail', name: 'Mail' }, { id: 'jira', name: 'Jira' }, { id: 'rest', name: 'Rest' }])
+  await inbox.saveSettings({ ...S.defaults(), groups: [{ id: 'now', name: 'Right now', collapsed: false, badge: true }, { id: 'rest', name: 'Rest', collapsed: true, badge: false }], rules: [] })
+  assert.deepEqual(await ctx.provided.inbox.groups(), [{ id: 'now', name: 'Right now' }, { id: 'rest', name: 'Rest' }])
+  inbox.dispose()
+  const old = newsSetup({ ctxOpts: { noProvide: true }, feeds: { 'bronos.mail': mailFeed([recent('m1')]) } })
+  await old.inbox.first
+  old.ctx.emitFeed('bronos.mail', 'item', recent('m2'))
+  await settle()
+  assert.ok(rowOf(old.ctx, 'm2'), 'the list works')
+  assert.deepEqual(old.ctx.emitted, [])
+  assert.ok(!old.ctx.logs.some((l) => l[0] !== 'info' && /provide|new items/.test(l[1])), 'silently')
+  old.inbox.dispose()
+})
+

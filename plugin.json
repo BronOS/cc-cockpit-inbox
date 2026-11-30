@@ -36,6 +36,9 @@
     }
   },
   "services": {
+    "provides": {
+      "inbox": 1
+    },
     "uses": {
       "inbox-feed": 2,
       "inbox-annotate": 1,
