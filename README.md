@@ -192,7 +192,8 @@ as before.
   address), else null; `line` the annotator's summary of that rev, else null.
 - News means: not read, not done or snoozed, at most 15 minutes old by its time, and not seen before at
   that rev. Nothing is said for what a source holds when Inbox starts or when the source joins (its
-  first snapshot), nor for a re-sync, a refresh or an undo that brings back what Inbox had. A reply
+  first snapshot that answers: after a failed or timed-out first read, the next good one is still the
+  seed), nor for a re-sync, a refresh or an undo that brings back what Inbox had. A reply
   (a new rev) is news again.
 - With an annotator installed, the event waits up to 20 s for the summary line; a row whose group still
   waits for a Jev answer waits the same 20 s. The row is checked again just before the event (gone,

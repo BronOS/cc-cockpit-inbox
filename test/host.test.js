@@ -881,6 +881,43 @@ test('new: the 20 s wait runs out on the clock, then the row is said without a l
   inbox.dispose()
 })
 
+test('new: a source whose first snapshot failed seeds its first good one; only what comes after is news', { timeout: 5000 }, async () => {
+  const mail = mailFeed([recent('m1'), recent('m2'), recent('m3')])
+  mail.throwOn = 'snapshot'
+  const { ctx, clock, inbox } = newsSetup({ feeds: { 'bronos.mail': mail } })
+  await inbox.first
+  await settle()
+  mail.throwOn = null
+  await inbox.refresh()
+  await settle()
+  assert.ok(rowOf(ctx, 'm1'), 'the good snapshot is listed')
+  assert.deepEqual(ctx.news(), [], 'three recent unread items, none of them news')
+  clock.t = NOW + MIN
+  ctx.emitFeed('bronos.mail', 'item', recent('m4', { time: NOW + MIN }))
+  await settle()
+  assert.deepEqual(ctx.news().map((e) => e.key), ['bronos.mail:m4:m4-r1'])
+  inbox.dispose()
+})
+
+test('new: an emit that throws loses that event only; the rest of the build is still emitted', { timeout: 5000 }, async () => {
+  const mail = mailFeed([recent('m1')])
+  const { ctx, inbox } = newsSetup({ feeds: { 'bronos.mail': mail } })
+  await inbox.first
+  await settle()
+  const emit = ctx.services.emit
+  let calls = 0
+  ctx.services.emit = (...a) => {
+    if (++calls === 1) throw new Error('the host refused (test)')
+    return emit(...a)
+  }
+  ctx.emitFeed('bronos.mail', 'sync', { items: [recent('m1'), recent('n1'), recent('n2')], state: 'ok' })
+  await settle()
+  assert.equal(calls, 2, 'both in one build')
+  assert.equal(ctx.news().length, 1)
+  assert.ok(ctx.logs.some(([lv, m]) => lv === 'warn' && /new items: emit bronos\.mail:n\d:n\d-r1: the host refused/.test(m)), JSON.stringify(ctx.logs))
+  inbox.dispose()
+})
+
 test('new: a placement pending on Jev waits for the answer and is said in its group', { timeout: 5000 }, async () => {
   const store = fakeAppStorage()
   await S.saveSettings(store, withBoss())

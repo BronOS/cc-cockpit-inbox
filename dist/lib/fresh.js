@@ -3,9 +3,10 @@
 // which rows count as news to a listener such as a plugin that reads them aloud. Pure but for the
 // timers it is given; the host feeds it each build and emits what it hands back.
 //
-// - Seeding: a source's items are recorded silently until its first snapshot has settled (answered or
-//   failed). Inbox's own first build comes after every snapshot of the start, so a cold start with
-//   fifty items says nothing; a source joining later (enabled, installed) is seeded the same way.
+// - Seeding: a source's items are recorded silently until its first snapshot has answered (`loaded`;
+//   one that failed or timed out settles nothing, else its next good snapshot would make every recent
+//   unread item news). Inbox's own first build comes after every snapshot of the start, so a cold start
+//   with fifty items says nothing; a source joining later (enabled, installed) is seeded the same way.
 // - Known keys: every live item at its rev, hidden ones included (a done item whose reply stays hidden
 //   with "comes back" off would otherwise be news when the person brings it back), plus each key seen
 //   in the last 15 minutes. That is enough memory: an item older than 15 minutes is never news, so a
@@ -20,6 +21,8 @@
 
 const STALE_MS = 15 * 60000
 const WAIT_MS = 20000
+// A wait timer can fire a little before `t` says the wait is over (two clocks): the re-arm's floor.
+const REARM_MS = 250
 
 /**
  * `opts`: `timers` (`{ set(fn, ms), clear(t) }`), `onDue()` (a held row's wait ran out: run a build
@@ -41,13 +44,18 @@ function createFresh(opts = {}) {
   /** The event's key: one rule for every window, so a listener can dedup across them. */
   const eventKey = (item) => `${item.source}:${item.id}:${item.rev}`
 
-  function hold(key, t) {
-    const timer = timers.set(() => {
-      const h = held.get(key)
-      if (h) h.timer = null
+  /** The wait's timer: when it fires, a build soon (`onDue`) decides the row. */
+  function arm(key, h, ms) {
+    h.timer = timers.set(() => {
+      if (held.get(key) === h) h.timer = null
       if (!disposed) onDue()
-    }, waitMs)
-    held.set(key, { since: t, timer })
+    }, ms)
+  }
+
+  function hold(key, t) {
+    const h = { since: t, timer: null }
+    held.set(key, h)
+    arm(key, h, waitMs)
   }
 
   function release(key) {
@@ -76,7 +84,7 @@ function createFresh(opts = {}) {
   }
 
   /**
-   * One build's facts: `sources` `[{ pluginId, pending }]`, `rows` the visible rows `[{ item, group,
+   * One build's facts: `sources` `[{ pluginId, pending, loaded }]`, `rows` the visible rows `[{ item, group,
    * groupName, jevPending }]`, `hidden` the live items not shown (done, snoozed), `descOf(pluginId)`
    * (`{ label, kind }`), `annotated` (an annotator is there, so a line may come).
    */
@@ -90,7 +98,7 @@ function createFresh(opts = {}) {
       if (settled.has(s.pluginId)) continue
       // The first settled snapshot is part of the seed: what it brought is already there.
       seeding.add(s.pluginId)
-      if (!s.pending) settled.add(s.pluginId)
+      if (!s.pending && s.loaded === true) settled.add(s.pluginId)
     }
     const visible = new Map()
     for (const row of input.rows) visible.set(eventKey(row.item), row)
@@ -110,7 +118,12 @@ function createFresh(opts = {}) {
         continue
       }
       const waiting = (input.annotated && !row.item.line) || row.jevPending
-      if (waiting && t - h.since < waitMs) continue
+      if (waiting && t - h.since < waitMs) {
+        // Its timer already fired (early by `t`): set it again for what is left, or the row would wait
+        // for some other build to come along.
+        if (h.timer === null) arm(key, h, Math.max(REARM_MS, waitMs - (t - h.since)))
+        continue
+      }
       release(key)
       out.push(eventOf(key, row, input.descOf(row.item.source)))
     }

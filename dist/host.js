@@ -590,13 +590,20 @@ function createInbox(ctx, opts = {}) {
       const hidden = []
       for (const [key, item] of view.live) if (!shown.has(key)) hidden.push(item)
       const events = fresh.observe(t, {
-        sources: view.list.map((s) => ({ pluginId: s.pluginId, pending: s.pending })),
+        sources: view.list.map((s) => ({ pluginId: s.pluginId, pending: s.pending, loaded: s.loaded })),
         rows,
         hidden,
         descOf: (id) => descOf(id),
         annotated: Boolean(annotations && annotations.list().length),
       })
-      for (const e of events) ctx.services.emit(SERVICE, 'new', e)
+      // One emit at a time: a throw loses that event only, never the rest of the build's.
+      for (const e of events) {
+        try {
+          ctx.services.emit(SERVICE, 'new', e)
+        } catch (err) {
+          ctx.log.warn(`new items: emit ${e.key}: ${why(err)}`)
+        }
+      }
     } catch (e) {
       ctx.log.warn(`new items: ${why(e)}`)
     }

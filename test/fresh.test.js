@@ -27,6 +27,7 @@ function fakeTimers() {
       }
     },
     size: () => list.size,
+    delays: () => [...list.values()].map((t) => t.ms),
   }
 }
 
@@ -38,7 +39,7 @@ function setup(o = {}) {
   let due = 0
   const fresh = createFresh({ timers, onDue: () => due++ })
   const step = (t, rows, extra = {}) =>
-    fresh.observe(t, { sources: extra.sources || [{ pluginId: 'bronos.mail', pending: false }], rows, hidden: extra.hidden || [], descOf: () => MAIL, annotated: extra.annotated ?? o.annotated ?? false })
+    fresh.observe(t, { sources: extra.sources || [{ pluginId: 'bronos.mail', pending: false, loaded: true }], rows, hidden: extra.hidden || [], descOf: () => MAIL, annotated: extra.annotated ?? o.annotated ?? false })
   return { fresh, timers, step, due: () => due }
 }
 
@@ -55,18 +56,18 @@ test('the first build seeds silently; an item after it is news once, with the co
 
 test('a source is seeded until its first snapshot settles, also when it joins later or joins again', () => {
   const { step } = setup()
-  const mail = { pluginId: 'bronos.mail', pending: false }
+  const mail = { pluginId: 'bronos.mail', pending: false, loaded: true }
   assert.deepEqual(step(NOW, [], { sources: [mail] }), [])
   const chatItem = (id) => ({ ...item(id), source: 'bronos.chat' })
   // Joining: its snapshot pending (buffered items may already show), then settled with more.
-  assert.deepEqual(step(NOW, [row(chatItem('c1'))], { sources: [mail, { pluginId: 'bronos.chat', pending: true }] }), [])
-  assert.deepEqual(step(NOW, [row(chatItem('c1')), row(chatItem('c2'))], { sources: [mail, { pluginId: 'bronos.chat', pending: false }] }), [], 'what the first settled snapshot brought is the seed')
-  assert.equal(step(NOW, [row(chatItem('c1')), row(chatItem('c2')), row(chatItem('c3'))], { sources: [mail, { pluginId: 'bronos.chat', pending: false }] }).length, 1)
+  assert.deepEqual(step(NOW, [row(chatItem('c1'))], { sources: [mail, { pluginId: 'bronos.chat', pending: true, loaded: false }] }), [])
+  assert.deepEqual(step(NOW, [row(chatItem('c1')), row(chatItem('c2'))], { sources: [mail, { pluginId: 'bronos.chat', pending: false, loaded: true }] }), [], 'what the first settled snapshot brought is the seed')
+  assert.equal(step(NOW, [row(chatItem('c1')), row(chatItem('c2')), row(chatItem('c3'))], { sources: [mail, { pluginId: 'bronos.chat', pending: false, loaded: true }] }).length, 1)
   // It leaves and comes back (reloaded, updated): seeded again.
   step(NOW, [], { sources: [mail] })
-  assert.deepEqual(step(NOW, [row(chatItem('c9'))], { sources: [mail, { pluginId: 'bronos.chat', pending: false }] }), [])
+  assert.deepEqual(step(NOW, [row(chatItem('c9'))], { sources: [mail, { pluginId: 'bronos.chat', pending: false, loaded: true }] }), [])
   // A later snapshot pending again (refresh, overflow) does not re-seed: news still counts.
-  assert.equal(step(NOW, [row(chatItem('c9')), row(chatItem('c10'))], { sources: [mail, { pluginId: 'bronos.chat', pending: true }] }).length, 1)
+  assert.equal(step(NOW, [row(chatItem('c9')), row(chatItem('c10'))], { sources: [mail, { pluginId: 'bronos.chat', pending: true, loaded: true }] }).length, 1)
 })
 
 test('re-adding known items says nothing; a key left more than 15 minutes ago is forgotten', () => {
@@ -137,4 +138,44 @@ test('re-checked at emit time: read, gone, hidden or a newer rev meanwhile drop 
   fresh.dispose()
   assert.equal(timers.size(), 0, 'dispose clears every timer')
   assert.deepEqual(step(NOW + 2 * WAIT_MS, [row(item('z'))]), [])
+})
+
+test('a source whose first snapshot failed or timed out settles nothing: its first good snapshot is the seed', () => {
+  const { step } = setup()
+  const failed = { pluginId: 'bronos.mail', pending: false, loaded: false }
+  // The failed first read: nothing listed, nothing settled.
+  assert.deepEqual(step(NOW, [], { sources: [failed] }), [])
+  // Items before any good snapshot (an `item` event meanwhile) are seeded too.
+  assert.deepEqual(step(NOW + 1000, [row(item('e1'))], { sources: [failed] }), [])
+  // The next snapshot answers with recent unread mail: the seed, not news.
+  const ok = { pluginId: 'bronos.mail', pending: false, loaded: true }
+  const recent = Array.from({ length: 5 }, (_, i) => row(item(`m${i}`)))
+  assert.deepEqual(step(NOW + 60000, [row(item('e1')), ...recent], { sources: [ok] }), [])
+  // After that, news as usual.
+  assert.equal(step(NOW + 61000, [row(item('e1')), ...recent, row(item('n1', { time: NOW + 61000 }))], { sources: [ok] }).length, 1)
+})
+
+test('a wait timer that fires early is set again for what is left; the row is said when its wait is over', () => {
+  const { step, timers, due } = setup({ annotated: true })
+  step(NOW, [])
+  assert.deepEqual(step(NOW, [row(item('a'))]), [])
+  assert.deepEqual(timers.delays(), [WAIT_MS])
+  timers.fireAll()
+  assert.equal(due(), 1)
+  // The build the timer asked for runs 2 s early by the clock it is given: the row still waits, re-armed.
+  assert.deepEqual(step(NOW + WAIT_MS - 2000, [row(item('a'))]), [])
+  assert.deepEqual(timers.delays(), [2000])
+  // A build with no timer fired yet does not stack a second one.
+  step(NOW + WAIT_MS - 1500, [row(item('a'))])
+  assert.equal(timers.size(), 1)
+  timers.fireAll()
+  assert.equal(due(), 2)
+  const out = step(NOW + WAIT_MS, [row(item('a'))])
+  assert.deepEqual(out.map((e) => [e.key, e.line]), [['bronos.mail:a:a-r1', null]])
+  assert.equal(timers.size(), 0)
+  // Very early (the floor): never a 0 ms loop.
+  step(NOW + WAIT_MS, [row(item('a')), row(item('b'))])
+  timers.fireAll()
+  step(NOW + 2 * WAIT_MS - 10, [row(item('a')), row(item('b'))])
+  assert.ok(timers.delays()[0] >= 250, String(timers.delays()))
 })
