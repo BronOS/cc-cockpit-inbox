@@ -1,4 +1,7 @@
 'use strict'
+// Local wall time is part of what Inbox posts (the header's "updated HH:MM"): one zone for every run, set
+// before anything reads a Date.
+process.env.TZ = 'Europe/Berlin'
 // The golden scenario: one scripted run of Inbox over fake feeds, an annotator and a Jev rule, recording every
 // panel post, badge, header, `inbox` service answer and `new` event, and `ccc inbox` output. Recorded once from
 // Inbox 0.5.0 (test/fixtures/golden-0.5.0.json); golden.test.js runs it again on today's code wherever placement is
@@ -38,8 +41,10 @@ function manualTimers() {
 }
 
 /**
- * Runs the scenario on a fresh ctx (`fakeCtx(ctxOpts)`); `prepare(ctx)` may add what a variant needs (a placement
- * provider) before Inbox starts. Resolves the record: plain JSON.
+ * Runs the scenario on a fresh ctx (`fakeCtx(ctxOpts)`); `prepare(ctx)` may add what a variant needs (views, a
+ * placement provider) before Inbox starts. Resolves `{ record, postOpts }`: `record` is plain JSON, the fixture's
+ * shape; `postOpts` the options of each post (null: to every view). On an app with `ctx.views` every panel message
+ * comes from the owner's desktop view, as the app's `from`.
  */
 async function runScenario(ctxOpts = {}, prepare = () => {}) {
   const ctx = fakeCtx({ ...ctxOpts, jev: fakeJev((it) => (/deploy/i.test(it.title) ? 0.9 : 0.1)) })
@@ -66,6 +71,8 @@ async function runScenario(ctxOpts = {}, prepare = () => {}) {
   const timers = manualTimers()
   const inbox = createInbox(ctx, { now: () => clock.t, callMs: 200, jevTimers: timers, timers })
   const out = { steps: [] }
+  const from = ctx.views ? { view: 'desktop', access: 'owner' } : undefined
+  const send = (m) => ctx.sendPanel(m, from)
   const mark = async (name) => {
     await settle()
     out.steps.push({ name, posts: ctx.posts.length, badges: ctx.badges.length })
@@ -92,23 +99,23 @@ async function runScenario(ctxOpts = {}, prepare = () => {}) {
   await mark('line')
   timers.fire()
   await mark('fresh')
-  await ctx.sendPanel({ type: 'hello' })
+  await send({ type: 'hello' })
   await mark('hello')
-  await ctx.sendPanel({ type: 'done', key: keyOf('bronos.mail', 'm3') })
+  await send({ type: 'done', key: keyOf('bronos.mail', 'm3') })
   await mark('done')
-  await ctx.sendPanel({ type: 'undo' })
+  await send({ type: 'undo' })
   await mark('undo')
-  await ctx.sendPanel({ type: 'snooze', key: keyOf('bronos.jira', 'APP-1'), choice: '1h' })
+  await send({ type: 'snooze', key: keyOf('bronos.jira', 'APP-1'), choice: '1h' })
   await mark('snooze')
-  await ctx.sendPanel({ type: 'search', query: 'deploy' })
+  await send({ type: 'search', query: 'deploy' })
   await mark('search')
-  await ctx.sendPanel({ type: 'search', query: '' })
-  await ctx.sendPanel({ type: 'groupOpen', id: 'rest', open: true })
+  await send({ type: 'search', query: '' })
+  await send({ type: 'groupOpen', id: 'rest', open: true })
   await mark('groupOpen')
-  await ctx.sendPanel({ type: 'act', key: keyOf('bronos.mail', 'm1'), action: 'markRead' })
+  await send({ type: 'act', key: keyOf('bronos.mail', 'm1'), action: 'markRead' })
   await mark('act')
   mail.actReply = { ok: false, message: 'Gmail said no' }
-  await ctx.sendPanel({ type: 'act', key: keyOf('bronos.mail', 'm1'), action: 'markRead' })
+  await send({ type: 'act', key: keyOf('bronos.mail', 'm1'), action: 'markRead' })
   await mark('act refused')
   ctx.emitFeed('bronos.mail', 'gone', { ids: ['m2'] })
   await mark('gone')
@@ -126,7 +133,7 @@ async function runScenario(ctxOpts = {}, prepare = () => {}) {
   out.emitted = ctx.emitted
   out.notes = ctx.notes
   inbox.dispose()
-  return JSON.parse(JSON.stringify(out))
+  return { record: JSON.parse(JSON.stringify(out)), postOpts: ctx.postOpts }
 }
 
 module.exports = { runScenario }

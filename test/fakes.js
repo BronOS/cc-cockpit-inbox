@@ -123,10 +123,69 @@ function fakeAnnotator(describe = { label: 'Summary' }, annotations = []) {
   return ann
 }
 
+/**
+ * A fake `inbox-placement` v1 provider (Secretary's side, docs/design-v2.md "The placement contract"):
+ * `snapshot()` answers `pl.sync` (or `pl.answer` when set: a malformed one); `memory` and `rowAction` are
+ * recorded, `rowAction` answers `pl.reply`. `pl.hold()` and `pl.throwOn` as the feed's. Every call counts
+ * against a cap (200): a host that loops on it fails the test in a moment instead of spinning.
+ */
+function fakePlacement(sync = { groups: [], placements: [], status: { text: '' } }, describe = { label: 'Secretary', features: [] }) {
+  const CAP = 200
+  const pl = {
+    sync,
+    answer: undefined,
+    reply: { ok: true },
+    calls: [],
+    throwOn: null,
+    held: null,
+    hold() {
+      let release
+      const gate = new Promise((r) => (release = r))
+      pl.held = gate
+      return () => release()
+    },
+    count: (name) => pl.calls.filter((c) => c[0] === name).length,
+    impl: {},
+  }
+  const record = (call) => {
+    if (pl.calls.length >= CAP) throw new Error('fakePlacement: call cap reached (a loop?)')
+    pl.calls.push(call)
+  }
+  pl.impl = {
+    async describe() {
+      record(['describe'])
+      if (pl.throwOn === 'describe') throw new Error('describe broke')
+      return describe
+    },
+    async snapshot() {
+      record(['snapshot'])
+      if (pl.throwOn === 'snapshot') throw new Error('snapshot broke')
+      const answer = pl.answer !== undefined ? pl.answer : structuredClone(pl.sync)
+      if (pl.held) {
+        const gate = pl.held
+        pl.held = null
+        await gate
+      }
+      return answer
+    },
+    async memory(arg) {
+      record(['memory', arg])
+      if (pl.throwOn === 'memory') throw new Error('memory broke')
+      return { ok: true }
+    },
+    async rowAction(ref, action, data) {
+      record(['rowAction', ref, action, data])
+      if (pl.throwOn === 'rowAction') throw new Error('rowAction broke')
+      return pl.reply
+    },
+  }
+  return pl
+}
+
 /** A handle like the app's: every property but `on` is an async method, data copied both ways. */
-function handleOf(getImpl, label, service = 'inbox-feed') {
+function handleOf(getImpl, label, service = 'inbox-feed', on = () => () => {}) {
   return new Proxy(
-    { on: () => () => {} },
+    { on },
     {
       get(target, prop) {
         if (prop in target) return target[prop]
@@ -199,13 +258,31 @@ function fakeServices(ctx, opts) {
   const sets = { 'inbox-feed': collectedSet('inbox-feed'), 'inbox-annotate': collectedSet('inbox-annotate') }
   const feeds = sets['inbox-feed']
   const annotators = sets['inbox-annotate']
-  ctx.feedListenerCount = () => feeds.listeners() + annotators.listeners()
+  ctx.feedListenerCount = () => feeds.listeners() + annotators.listeners() + placementListeners.length
   ctx.addProvider = (pluginId, feed) => feeds.add(pluginId, feed)
   ctx.removeProvider = (pluginId) => feeds.remove(pluginId)
   ctx.emitFeed = (pluginId, event, data) => feeds.emit(pluginId, event, data)
   ctx.addAnnotator = (pluginId, ann) => annotators.add(pluginId, ann)
   ctx.removeAnnotator = (pluginId) => annotators.remove(pluginId)
   ctx.emitAnnotate = (pluginId, event, data) => annotators.emit(pluginId, event, data)
+  // The placement providers (pluginId -> fakePlacement) and the project's pick; the `use` listeners hear
+  // only the picked provider's events, as core delivers them.
+  const placements = new Map()
+  const placementListeners = []
+  ctx.placementPick = null
+  ctx.addPlacement = (pluginId, pl, pick = true) => {
+    placements.set(pluginId, pl)
+    if (pick) ctx.placementPick = pluginId
+  }
+  ctx.removePlacement = (pluginId) => {
+    placements.delete(pluginId)
+    if (ctx.placementPick === pluginId) ctx.placementPick = null
+  }
+  ctx.emitPlacement = (pluginId, event, data = {}) => {
+    if (pluginId !== ctx.placementPick) return
+    for (const l of [...placementListeners]) if (l.event === event) queueMicrotask(() => l.fn(structuredClone(data)))
+  }
+  ctx.placementListenerCount = () => placementListeners.length
   const services = {
     useAll(name) {
       if (!Object.hasOwn(sets, name) || (name === 'inbox-annotate' && opts.noAnnotate)) throw new Error(`plugin bronos.inbox does not declare service "${name}" in services.collects`)
@@ -214,8 +291,26 @@ function fakeServices(ctx, opts) {
       return sets[name].set
     },
     use(name) {
+      if (name === 'inbox-placement') {
+        // `use` resolves the provider on every call, as the app does: the project's pick at call time.
+        const on = (event, fn) => {
+          const l = { event, fn }
+          placementListeners.push(l)
+          return () => placementListeners.splice(placementListeners.indexOf(l), 1)
+        }
+        return handleOf(() => (ctx.placementPick ? (placements.get(ctx.placementPick) || {}).impl : undefined), 'the placement provider', name, on)
+      }
       if (name !== 'jev') throw new Error(`plugin bronos.inbox does not declare service "${name}" in services.uses`)
       return handleOf(() => ctx.jev && ctx.jev.impl, 'bronos.jev')
+    },
+    // `opts.provider`: an app with `services.provider` (left out otherwise, as on an older app). It throws for a
+    // collected name, as the app does; `ctx.providerThrows` makes every read throw.
+    provider(name) {
+      if (ctx.providerThrows) throw new Error('provider read failed (test)')
+      if (Object.hasOwn(sets, name)) throw new Error(`service "${name}" is collected: read useAll("${name}").providers()`)
+      if (name === 'inbox-placement') return ctx.placementPick && placements.has(ctx.placementPick) ? ctx.placementPick : null
+      if (name === 'jev') return ctx.jev ? 'bronos.jev' : null
+      throw new Error(`plugin bronos.inbox does not declare service "${name}" in services.uses`)
     },
     available: (name) => (name === 'jev' ? Boolean(ctx.jev) : Object.hasOwn(sets, name) && sets[name].providers.size > 0),
     // Inbox provides `inbox` (groups, the `new` event): recorded as the app would deliver them (copies).
@@ -230,6 +325,7 @@ function fakeServices(ctx, opts) {
     caller: () => undefined,
   }
   if (opts.old || (opts.missing || []).includes('useAll')) delete services.useAll
+  if (!opts.provider) delete services.provider
   // `opts.noProvide`: an app whose services have no provide and emit (Inbox must run on as before).
   if (opts.noProvide) {
     delete services.provide
@@ -321,6 +417,7 @@ function fakeCtx(opts = {}) {
     pluginId: 'bronos.inbox',
     settings: Object.freeze({ project: {}, app: {} }),
     posts: [],
+    postOpts: [],
     badges: [],
     logs: [],
     external: [],
@@ -357,9 +454,11 @@ function fakeCtx(opts = {}) {
       ctx.external.push(url)
     },
     panels: {
-      post: (panel, m) => {
+      post: (panel, m, o) => {
         if (JSON.stringify(m).length > 1024 * 1024) throw new Error('panel message over 1 MiB')
         ctx.posts.push(structuredClone(m))
+        // The options beside each post (`{ view }`: that view's page only), kept apart so `posts` keeps its shape.
+        ctx.postOpts.push(o === undefined ? null : structuredClone(o))
       },
       onMessage: (panel, fn) => {
         panelListeners.push(fn)
@@ -438,8 +537,13 @@ function fakeCtx(opts = {}) {
       const provider = ctx.overlayButtons.get(type)
       return provider ? provider(structuredClone({ type: { name: type, data }, title: 'An item', opener: 'bronos.mail' })) : []
     },
-    async sendPanel(m) {
-      for (const fn of panelListeners) await fn(structuredClone(m))
+    /** A panel message; `from` (`{ view, access }`) is what the app passes as the listener's second argument. */
+    async sendPanel(m, from) {
+      for (const fn of panelListeners) await fn(structuredClone(m), from === undefined ? undefined : structuredClone(from))
+    },
+    /** The posts one view's page got: the broadcast ones and those for that view. */
+    postsTo(view) {
+      return ctx.posts.filter((m, i) => ctx.postOpts[i] === null || ctx.postOpts[i].view === view)
     },
     cli: {
       register: (name, fn) => {
@@ -471,6 +575,29 @@ function fakeCtx(opts = {}) {
     },
   }
   ctx.services = fakeServices(ctx, opts)
+  // `opts.views`: an app with `ctx.views` (guests). `openView(view, access)` / `closeView(view)` play a page
+  // connecting and the last one closing; a new listener first hears every view already open.
+  if (opts.views) {
+    const open = new Map()
+    const viewListeners = []
+    ctx.views = Object.freeze({
+      access: (view) => open.get(view),
+      onChange(fn) {
+        viewListeners.push(fn)
+        for (const [view, access] of open) fn({ view, access })
+        return () => viewListeners.splice(viewListeners.indexOf(fn), 1)
+      },
+    })
+    ctx.openView = (view, access) => {
+      open.set(view, access)
+      for (const fn of [...viewListeners]) fn({ view, access })
+    }
+    ctx.closeView = (view) => {
+      open.delete(view)
+      for (const fn of [...viewListeners]) fn({ view, access: undefined })
+    }
+    ctx.viewListenerCount = () => viewListeners.length
+  }
   const missing = opts.old ? ['slots', 'overlay.buttons'] : opts.missing || []
   if (missing.includes('slots')) delete ctx.slots
   if (missing.includes('overlay.buttons')) delete ctx.overlay.buttons
@@ -480,4 +607,4 @@ function fakeCtx(opts = {}) {
 /** Let queued microtasks and promise continuations run. */
 const flush = () => new Promise((r) => setImmediate(r))
 
-module.exports = { NOW, HOUR, item2, fakeFeedV2, fakeAnnotator, fakeJev, fakeAppStorage, fakeCtx, flush, CHAT, MAIL, JIRA }
+module.exports = { NOW, HOUR, item2, fakeFeedV2, fakeAnnotator, fakePlacement, fakeJev, fakeAppStorage, fakeCtx, flush, CHAT, MAIL, JIRA }
