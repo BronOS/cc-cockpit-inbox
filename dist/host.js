@@ -32,7 +32,8 @@
 // field table, the sources (label, scope, state, count) and whether a `jev` provider is there; Inbox
 // has no secrets, and nothing else goes to it.
 
-const { actReplyOf, labelsOf, ANN_CAPS } = require('./lib/feed')
+const { actReplyOf, labelsOf, ANN_CAPS, PLACE_CAPS, clean } = require('./lib/feed')
+const { createPlacement } = require('./lib/placement')
 const { createSources } = require('./lib/sources')
 const { createAnnotations } = require('./lib/annotations')
 const { createJev } = require('./lib/jev')
@@ -92,6 +93,17 @@ const OPEN_KEY = 'ui:groupsOpen'
 const MAX_OPEN_KEPT = 200
 const GROUP_ID = S.ID
 const FULL_FIT = Object.freeze({ rows: ROWS_SHOWN, preview: PREVIEW_SHOWN })
+// The placement contract (docs/design-v2.md "The placement contract"): Inbox's own group for rows the provider has
+// not judged (yet), drawn first, counted in the badge. Its id cannot be a provider's (those start with a-z).
+const UNJUDGED = '_unjudged'
+const UNJUDGED_NAME = 'Not judged yet'
+// A full `memory` push: the newest entries for items in the feeds (the contract's page).
+const MEMORY_FULL = 1000
+// After a failed `memory` call no diff push for this long (the next one carries everything still unsent).
+const MEMORY_RETRY_MS = 60000
+// What the page sends with Wrong?: actions looked at (the provider offers at most 6) and the note before it is cut.
+const WRONG_SCAN = 50
+const WRONG_NOTE_SCAN = 5000
 const OLD_APP = 'Inbox 0.2.0 needs cc-cockpit 0.10.0 or newer (slots, overlay buttons and the services collector). Update the app.'
 
 // What a failed panel action is called in its notice: the button's words, not the message type.
@@ -108,6 +120,12 @@ const TABLE = Object.freeze({
   agenda: S.AGENDA,
   caps: { ...S.CAPS, in: MAX_IN, value: MAX_VALUE, minutes: MAX_MINUTES },
 })
+
+/** A provider group's order: score descending, unscored after, then `byTime` (a score-only change re-sorts, never re-places). */
+const scoreOf = (r) => (r.pl && r.pl.score !== undefined ? r.pl.score : -1)
+const byScore = (a, b) => scoreOf(b) - scoreOf(a) || byTime(a, b)
+/** Not judged yet: by the position of the group Inbox's rules chose, then `byTime`. */
+const byRank = (a, b) => a.rank - b.rank || byTime(a, b)
 
 /** The unread rule (`read: null` is no read state and does not count): the groups' counts and the badge. */
 const isUnread = (item) => item.read === false
@@ -202,6 +220,10 @@ function createInbox(ctx, opts = {}) {
    */
   let storedOpen = {}
   let jevLoadedAt = -Infinity
+  // Whether a placement provider is active, decided at the start of each build (rule 1), and its check of one
+  // row: a judged or stale placement at the item's current rev naming one of the provider's groups, else null.
+  let placing = false
+  let judgedOf = () => null
   let publishQueued = false
   let ticking = null
 
@@ -231,6 +253,52 @@ function createInbox(ctx, opts = {}) {
     })
   } catch (e) {
     ctx.log.warn(`annotations: ${why(e)}; the rows show the sources' previews only`)
+  }
+
+  // The placement provider (lib/placement.js): only on an app with `services.provider` (the pick is read with it)
+  // and `ctx.views` (the per-view posts a provider's fields need, D31): on any other app Inbox is 0.5.0 exactly.
+  // `views` is every view a page of ours is open in, with main's word for who is behind it; a view not in it
+  // gets no post while a provider is active.
+  const canPlace =
+    typeof ctx.services.provider === 'function' &&
+    typeof ctx.services.use === 'function' &&
+    typeof ctx.views === 'object' &&
+    ctx.views !== null &&
+    typeof ctx.views.access === 'function' &&
+    typeof ctx.views.onChange === 'function'
+  let placement = null
+  const views = new Map()
+  if (canPlace) {
+    try {
+      placement = createPlacement(ctx.services, {
+        log: ctx.log,
+        callMs,
+        now,
+        timers: opts.timers,
+        isLive: (key) => view.live.has(key),
+        // Only a change that can show: while active, or becoming so (a provider with no groups changes nothing,
+        // so Inbox posts exactly what 0.5.0 would, not one post more).
+        onChange: () => {
+          if (view.active || placement.active()) schedulePublish()
+        },
+        // The provider's first full set: it gets Inbox's whole memory (rule 5).
+        onLoaded: () => void pushMemory(true),
+      })
+      placement.start()
+      disposers.push(
+        ctx.views.onChange(({ view: v, access } = {}) => {
+          if (typeof v !== 'string') return
+          if (access === 'owner' || access === 'read' || access === 'write') views.set(v, access)
+          else views.delete(v)
+          if (view.active) schedulePublish()
+        })
+      )
+    } catch (e) {
+      if (placement) placement.dispose()
+      placement = null
+      views.clear()
+      ctx.log.warn(`placement: ${why(e)}; rows are placed by the rules only`)
+    }
   }
 
   const jev = createJev({
@@ -263,8 +331,11 @@ function createInbox(ctx, opts = {}) {
     let line = null
     let lineBy = null
     const extra = []
+    // Rule 4: while a placement provider is active its own annotations (if it is an annotator too) are not read:
+    // its summary is the row's text, and its labels must not move the row through Inbox's rules behind it.
+    const skip = placing ? placement.pluginId() : null
     for (const { pluginId, annotation: a } of anns) {
-      if (a.rev !== raw.rev) continue
+      if (a.rev !== raw.rev || pluginId === skip) continue
       if (line === null && a.line) {
         line = a.line
         lineBy = pluginId
@@ -290,6 +361,16 @@ function createInbox(ctx, opts = {}) {
    * placement drops them all and runs inside `jev.sweep`.
    */
   function build(t) {
+    // Rule 1: the provider in force is read at every build; not active is 0.5.0 exactly (`judgedOf` is null then).
+    if (placement) placement.poll()
+    placing = Boolean(placement && placement.active())
+    if (placing) {
+      const ids = new Set(placement.groups().map((g) => g.id))
+      judgedOf = (key, item) => {
+        const pl = placement.at(key)
+        return pl && (pl.state === 'judged' || pl.state === 'stale') && pl.rev === item.rev && pl.group && ids.has(pl.group) ? pl : null
+      }
+    } else judgedOf = () => null
     const list = sources.list()
     const descs = new Map(list.map((s) => [s.pluginId, s.desc]))
     const ids = list.map((s) => s.pluginId).sort().join('\u0000')
@@ -308,6 +389,9 @@ function createInbox(ctx, opts = {}) {
       }
     }
     const o = { now: t, kindOf: (id) => (descs.get(id) || {}).kind, jevAnswer: jev.answer }
+    // A row the provider placed needs Inbox's own placement only for a guest's state (rule 7): from cached Jev
+    // answers, never a request. It is placed again with requests once the provider no longer places it.
+    const oCached = { ...o, jevAnswer: jev.cachedAnswer }
     const full = needFull
     const run = () => {
       if (full) placed.clear()
@@ -322,8 +406,9 @@ function createInbox(ctx, opts = {}) {
         }
         let p = placed.get(key)
         const m = merged.get(key)
-        if (!p || p.raw !== m.raw || p.lsig !== m.lsig) {
-          p = { item, raw: m.raw, lsig: m.lsig, placement: placeItem(settings, item, o) }
+        const cached = judgedOf(key, item) !== null
+        if (!p || p.raw !== m.raw || p.lsig !== m.lsig || p.cached !== cached) {
+          p = { item, raw: m.raw, lsig: m.lsig, cached, placement: placeItem(settings, item, cached ? oCached : o) }
           placed.set(key, p)
         }
         visible.push({ key, item, placement: p.placement, back: st.back })
@@ -345,9 +430,44 @@ function createInbox(ctx, opts = {}) {
     const at = new Map(groups.map((g) => [g.id, g]))
     for (const r of visible) (at.get(r.placement.group) || at.get(REST)).rows.push(r)
     for (const g of groups) g.rows.sort(byTime)
-    view = { groups, live, list, descs }
+    // `groups` are Inbox's own (the 0.5.0 list, and a guest's while a provider is active); `placed` the provider's.
+    view = { groups, live, list, descs, active: placing, placed: placing ? placedGroups(visible) : null }
     return view
   }
+
+  /**
+   * Rules 2 and 3: the groups while a provider is active. Not judged yet first, the provider's groups, then Inbox's
+   * Rest unless the provider named `rest`. A row the provider judged at its current rev goes to that group; any
+   * other row is Inbox's: a rule to Rest (or to a group since deleted) sends it to Rest, any other rule or none to
+   * Not judged yet, ordered by where Inbox's rules would have put it.
+   */
+  function placedGroups(visible) {
+    const rest = settings.groups.find((g) => g.id === REST) || { id: REST, name: 'Rest', collapsed: true, badge: false }
+    const out = [{ id: UNJUDGED, name: UNJUDGED_NAME, collapsed: false, badge: true, notJudged: true, rows: [] }]
+    for (const g of placement.groups()) {
+      out.push({ id: g.id, name: g.name, collapsed: g.special === true, badge: g.badge === true, special: g.special === true, ...(g.today !== undefined ? { today: g.today } : {}), rows: [] })
+    }
+    if (!out.some((g) => g.id === REST)) out.push({ id: REST, name: rest.name, collapsed: rest.collapsed, badge: rest.badge, rows: [] })
+    const at = new Map(out.map((g) => [g.id, g]))
+    const order = new Map(settings.groups.map((g, i) => [g.id, i]))
+    for (const r of visible) {
+      const target = targetOf(r.key, r.item, r.placement)
+      const pl = target.pl
+      at.get(target.group).rows.push({ ...r, pl, ...(target.group === UNJUDGED ? { rank: order.get(r.placement.rule === null ? REST : r.placement.group) ?? order.size } : {}) })
+    }
+    for (const g of out) g.rows.sort(g.notJudged ? byRank : byScore)
+    return out
+  }
+
+  /** Where a row goes while a provider is active: `{ group, pl }` (`pl` the judged placement, or null). */
+  function targetOf(key, item, ruled) {
+    const pl = judgedOf(key, item)
+    if (pl) return { group: pl.group, pl }
+    return { group: ruled.rule !== null && ruled.group === REST ? REST : UNJUDGED, pl: null }
+  }
+
+  /** The groups the owner sees: the provider's while it is active, else Inbox's. */
+  const shownGroups = () => (view.active ? view.placed : view.groups)
 
   const descOf = (pluginId) => view.descs.get(pluginId) || { label: pluginId, badge: 'FEED', color: 'grey', kind: 'other' }
 
@@ -383,9 +503,75 @@ function createInbox(ctx, opts = {}) {
     }
   }
 
+  /**
+   * The provider's fields of a row it placed, for the owner's state only (rule 7): the summary, the dim `why` line,
+   * the deadline, the notes and its row actions with the Wrong? form's choices.
+   */
+  function placedFields(pl) {
+    return {
+      ...(pl.summary ? { summary: pl.summary } : {}),
+      ...(pl.why ? { why: pl.why } : {}),
+      ...(pl.due ? { due: pl.due } : {}),
+      ...(pl.notes ? { notes: [...pl.notes] } : {}),
+      ...(pl.rowActions ? { rowActions: pl.rowActions.map((a) => ({ ...a })) } : {}),
+      ...(pl.wrongChoices ? { wrongChoices: pl.wrongChoices.map((c) => ({ ...c })) } : {}),
+    }
+  }
+
+  /**
+   * One row of the owner's state while a provider is active. A row it placed: its fields, no rule reason, and no
+   * annotator line when it has a summary (rule 4). Any other row is Inbox's: the rule's reason, and in Not judged
+   * yet `notJudged` (the page draws the source's preview, no chip, no Wrong?). `marks`: `back`, or a search hit's
+   * `done` / `snoozed`.
+   */
+  function ownerRow(r, group, fit, marks) {
+    if (!r.pl) return rowOut(r.key, r.item, { reason: r.placement.reason, jev: r.placement.jev, ...marks, ...(group === UNJUDGED ? { notJudged: true } : {}) }, fit)
+    const out = rowOut(r.key, r.item, { ...marks, ...placedFields(r.pl) }, fit)
+    if (r.pl.summary) {
+      delete out.line
+      delete out.lineBy
+    }
+    return out
+  }
+
+  /** The provider's text a search also looks in, for the owner's state (rule 5): a judged row's summary and `why`. */
+  const placedText = (item) => {
+    const pl = judgedOf(keyOf(item.source, item.id), item)
+    return pl ? [pl.summary, pl.why] : []
+  }
+
+  /** Search results grouped as the owner's list is while a provider is active. */
+  function ownerSearchOut(t, fit) {
+    const hits = search(query, [...view.live.values()], state.doneList(view.live), placedText)
+    const groups = view.placed.map((g) => ({ id: g.id, name: g.name, rows: [] }))
+    const at = new Map(groups.map((g) => [g.id, g]))
+    const o = { now: t, kindOf: (id) => descOf(id).kind, jevAnswer: jev.cachedAnswer }
+    const done = []
+    for (const h of hits) {
+      const key = keyOf(h.pluginId, h.id)
+      if (!h.item) {
+        done.push({ key, source: h.pluginId, id: h.id, title: h.title, done: true })
+        continue
+      }
+      const p = placed.get(key)
+      const ruled = p ? p.placement : placeItem(settings, h.item, o)
+      const hidden = state.status(h.item, t).hidden
+      const target = targetOf(key, h.item, ruled)
+      at.get(target.group).rows.push({ key, item: h.item, placement: ruled, pl: target.pl, done: h.done, snoozed: hidden && !h.done })
+    }
+    let shown = 0
+    for (const g of groups) {
+      g.rows.sort(byTime)
+      g.rows = g.rows.slice(0, Math.max(0, fit.rows - shown)).map((r) => ownerRow(r, g.id, fit, { done: r.done, snoozed: r.snoozed }))
+      shown += g.rows.length
+    }
+    return { query, count: hits.length, groups: groups.filter((g) => g.rows.length), done: done.slice(0, Math.max(0, fit.rows - shown)) }
+  }
+
   /** Search results grouped as the list is; Done and snoozed items marked, Done entries with no live item last. */
-  function searchOut(t, fit) {
+  function searchOut(t, fit, mode) {
     if (!query) return null
+    if (mode === 'owner') return ownerSearchOut(t, fit)
     const hits = search(query, [...view.live.values()], state.doneList(view.live))
     const groups = view.groups.map((g) => ({ id: g.id, name: g.name, rows: [] }))
     const at = new Map(groups.map((g) => [g.id, g]))
@@ -417,18 +603,26 @@ function createInbox(ctx, opts = {}) {
    * group and preview length (publish() lowers them when the message would pass the post limit);
    * `limited` is the panel's line saying so.
    */
-  function snapshot(t, fit = FULL_FIT, limited = null) {
-    const groups = view.groups.map((g) => ({
+  function snapshot(t, fit = FULL_FIT, limited = null, mode = null) {
+    // `mode`: null with no provider active (0.5.0's state, every view), else 'owner' (the provider's groups and
+    // fields) or 'guest' (rule 7: Inbox's own groups and rules, built by the same code as 0.5.0's state, so no
+    // field of the provider's can be in it).
+    const owner = mode === 'owner'
+    const src = owner ? view.placed : view.groups
+    const groups = src.map((g) => ({
       id: g.id,
       name: g.name,
       collapsed: g.collapsed,
       badge: g.badge,
+      ...(owner && g.special ? { special: true } : {}),
+      ...(owner && g.today !== undefined ? { today: g.today } : {}),
+      ...(owner && g.notJudged ? { notJudged: true } : {}),
       count: g.rows.length,
       unread: g.rows.filter((r) => isUnread(r.item)).length,
-      rows: g.rows.slice(0, fit.rows).map((r) => rowOut(r.key, r.item, { reason: r.placement.reason, jev: r.placement.jev, back: r.back }, fit)),
+      rows: g.rows.slice(0, fit.rows).map((r) => (owner ? ownerRow(r, g.id, fit, { back: r.back }) : rowOut(r.key, r.item, { reason: r.placement.reason, jev: r.placement.jev, back: r.back }, fit))),
     }))
     const shownBy = new Map()
-    for (const g of view.groups) for (const r of g.rows) shownBy.set(r.item.source, (shownBy.get(r.item.source) || 0) + 1)
+    for (const g of src) for (const r of g.rows) shownBy.set(r.item.source, (shownBy.get(r.item.source) || 0) + 1)
     const doneAll = state.doneList(view.live)
     return {
       type: 'state',
@@ -454,12 +648,15 @@ function createInbox(ctx, opts = {}) {
           return { key: keyOf(e.pluginId, e.id), source: e.pluginId, id: e.id, title: e.title, at: e.at, live: e.live, badge: d.badge, color: d.color, label: d.label }
         }),
       },
-      search: searchOut(t, fit),
+      search: searchOut(t, fit, mode),
       undo: lastUndo && t < lastUndo.until ? { label: lastUndo.label, until: lastUndo.until } : null,
       agenda: settings.agenda,
-      annotators: annotations ? annotations.list().map((a) => ({ pluginId: a.pluginId, label: a.label })) : [],
-      groupsOpen: openOf(groupsOpen),
+      // Rule 4: an active provider that also annotates is not listed (its annotations are not read).
+      annotators: annotations ? annotations.list().filter((a) => !(view.active && a.pluginId === placement.pluginId())).map((a) => ({ pluginId: a.pluginId, label: a.label })) : [],
+      groupsOpen: owner ? openOf(storedOpen, view.placed.map((g) => g.id)) : openOf(groupsOpen),
       limited,
+      // The provider's name and status line: the owner's state only (the in-page chip, never the panel header).
+      ...(owner ? { placement: { label: placement.label(), status: placement.status() } } : {}),
     }
   }
 
@@ -468,12 +665,12 @@ function createInbox(ctx, opts = {}) {
    * rows per group halved down to MIN_ROWS_SHOWN. Null when even that does not fit (the caller
    * then posts a notice instead of a state the app would refuse).
    */
-  function fittedSnapshot(t) {
-    const full = snapshot(t)
+  function fittedSnapshot(t, mode = null) {
+    const full = snapshot(t, FULL_FIT, null, mode)
     if (JSON.stringify(full).length <= POST_BUDGET) return full
     const limited = 'The inbox is too large to show in full: previews are hidden and fewer rows are listed. Search or narrow by source to see the rest.'
     for (let rows = ROWS_SHOWN; rows >= MIN_ROWS_SHOWN; rows = Math.floor(rows / 2)) {
-      const s = snapshot(t, { rows, preview: 0 }, limited)
+      const s = snapshot(t, { rows, preview: 0 }, limited, mode)
       if (JSON.stringify(s).length <= POST_BUDGET) return s
     }
     return null
@@ -482,7 +679,8 @@ function createInbox(ctx, opts = {}) {
   /** The panel badge: unread items in the groups marked `badge` (`read: null`, no read state, does not count). */
   function badgeOf() {
     let n = 0
-    for (const g of view.groups) if (g.badge) for (const r of g.rows) if (isUnread(r.item)) n++
+    // One count for every view (rule 7): the owner's groups (Not judged yet and the provider's `badge` groups).
+    for (const g of shownGroups()) if (g.badge) for (const r of g.rows) if (isUnread(r.item)) n++
     return n > 0 ? n : null
   }
 
@@ -525,19 +723,24 @@ function createInbox(ctx, opts = {}) {
     build(t)
     announceNew(t)
     header()
-    try {
-      const s = fittedSnapshot(t)
-      if (s) ctx.panels.post(PANEL, s)
-      else {
-        ctx.log.error('post: the panel state passes the post limit even cut down')
-        notice('The inbox is too large to show. Turn off a source or remove groups in the Inbox settings.')
+    if (view.active) publishViews(t)
+    else {
+      try {
+        const s = fittedSnapshot(t)
+        if (s) ctx.panels.post(PANEL, s)
+        else {
+          ctx.log.error('post: the panel state passes the post limit even cut down')
+          notice('The inbox is too large to show. Turn off a source or remove groups in the Inbox settings.')
+        }
+      } catch (e) {
+        ctx.log.error(`post: ${why(e)}`)
+        notice(`The inbox could not be shown: ${why(e)}`)
       }
-    } catch (e) {
-      ctx.log.error(`post: ${why(e)}`)
-      notice(`The inbox could not be shown: ${why(e)}`)
     }
     // Open settings pages hear of the annotators' changes (a slow first snapshot, a refusal, one joining).
     for (const p of settingsPages) p.pushAnnotators()
+    // The provider hears of Done, snooze, undo and a done item back on a new rev (rule 5): a diff, when there is one.
+    if (placement) scheduleMemory()
     const b = badgeOf()
     if (b !== lastBadge) {
       lastBadge = b
@@ -545,6 +748,30 @@ function createInbox(ctx, opts = {}) {
         ctx.badge(PANEL, b)
       } catch (e) {
         ctx.log.warn(`badge: ${why(e)}`)
+      }
+    }
+  }
+
+  /**
+   * While a provider is active (rule 7, fail closed): one post per view known to `ctx.views`, the owner's state to
+   * an owner view and the stripped state to a read or write guest's; never a broadcast, so a view Inbox does not
+   * know gets nothing. Each state is built once.
+   */
+  function publishViews(t) {
+    const states = new Map()
+    for (const [v, access] of views) {
+      const mode = access === 'owner' ? 'owner' : 'guest'
+      try {
+        if (!states.has(mode)) states.set(mode, fittedSnapshot(t, mode))
+        const s = states.get(mode)
+        if (s) ctx.panels.post(PANEL, s, { view: v })
+        else {
+          ctx.log.error('post: the panel state passes the post limit even cut down')
+          notice('The inbox is too large to show. Turn off a source or remove groups in the Inbox settings.', { view: v })
+        }
+      } catch (e) {
+        ctx.log.error(`post: ${why(e)}`)
+        notice(`The inbox could not be shown: ${why(e)}`, { view: v })
       }
     }
   }
@@ -567,6 +794,8 @@ function createInbox(ctx, opts = {}) {
 
   /** The groups in force as the panel has them, Rest last (build() adds it when the set has none). */
   function groupsOut() {
+    // Rule 9: the groups in force are the provider's while it is active (Not judged yet first, Rest last).
+    if (view.active) return view.placed.map((g) => ({ id: g.id, name: g.name }))
     const out = settings.groups.map((g) => ({ id: g.id, name: g.name }))
     if (!out.some((g) => g.id === REST)) out.push({ id: REST, name: 'Rest' })
     return out
@@ -581,10 +810,13 @@ function createInbox(ctx, opts = {}) {
     try {
       const rows = []
       const shown = new Set()
-      for (const g of view.groups) {
+      // While a provider is active (rule 9): its groups, a row waits for a judged placement instead of a line, and
+      // the event's line is the summary of a placed row, else the annotator's line.
+      for (const g of shownGroups()) {
         for (const r of g.rows) {
           shown.add(r.key)
-          rows.push({ item: r.item, group: g.id, groupName: g.name, jevPending: r.placement.jev === 'pending' })
+          const placed = view.active ? { unjudged: !r.pl, line: r.pl ? r.pl.summary || null : r.item.line || null } : {}
+          rows.push({ item: r.item, group: g.id, groupName: g.name, jevPending: r.placement.jev === 'pending', ...placed })
         }
       }
       const hidden = []
@@ -595,6 +827,7 @@ function createInbox(ctx, opts = {}) {
         hidden,
         descOf: (id) => descOf(id),
         annotated: Boolean(annotations && annotations.list().length),
+        ...(view.active ? { placing: true } : {}),
       })
       // One emit at a time: a throw loses that event only, never the rest of the build's.
       for (const e of events) {
@@ -678,9 +911,9 @@ function createInbox(ctx, opts = {}) {
     applyProject(null)
   }
 
-  /** The remembered open states of groups that exist now (a deleted group's entry is dropped). */
-  function openOf(raw) {
-    const ids = new Set([...settings.groups.map((g) => g.id), REST])
+  /** The remembered open states of groups that exist now (a deleted group's entry is dropped); `extra`: the provider's. */
+  function openOf(raw, extra = []) {
+    const ids = new Set([...settings.groups.map((g) => g.id), REST, ...extra])
     const out = {}
     if (isObj(raw)) for (const [id, v] of Object.entries(raw)) if (GROUP_ID.test(id) && ids.has(id) && typeof v === 'boolean') out[id] = v
     return out
@@ -698,7 +931,7 @@ function createInbox(ctx, opts = {}) {
   /** The panel's toggle of a group: remembered at once here, stored for the other windows and the next start. */
   async function rememberOpen(id, open) {
     if (typeof id !== 'string' || !GROUP_ID.test(id) || typeof open !== 'boolean') return
-    if (!Object.hasOwn(openOf({ [id]: open }), id)) return
+    if (!Object.hasOwn(openOf({ [id]: open }, view.active ? view.placed.map((g) => g.id) : []), id)) return
     // Re-inserted last, so the cap drops the longest-untouched ids first.
     const { [id]: _old, ...others } = storedOpen
     const next = keptOpen({ ...others, [id]: open })
@@ -778,6 +1011,8 @@ function createInbox(ctx, opts = {}) {
       await first
       await reloadShared()
       if (disposed) return
+      // The pick is read again, and a provider whose snapshot failed is asked again (once a minute, never a loop).
+      if (placement) placement.tick()
       const t = now()
       build(t)
       const listed = [...view.live.values()].map((it) => ({ pluginId: it.source, id: it.id }))
@@ -798,6 +1033,7 @@ function createInbox(ctx, opts = {}) {
     // The annotators are asked too but not waited for: their answers publish on their own, and a slow one
     // must not hold the refresh (nor `ccc inbox` behind it).
     if (annotations) void annotations.refresh().catch((e) => ctx.log.warn(`annotations: refresh: ${why(e)}`))
+    if (placement) void placement.snapshot()
     await Promise.all(sources.list().map((s) => sources.snapshot(s.pluginId)))
     await reloadShared()
     publish()
@@ -876,15 +1112,156 @@ function createInbox(ctx, opts = {}) {
     return { ...reply, label: a.label }
   }
 
-  function notice(text) {
+  /**
+   * A notice. With no provider active: every view, as 0.5.0. While one is (rule 7): the clicking view only (`from`),
+   * and a notice no click asked for to every view Inbox knows; never a broadcast.
+   */
+  function notice(text, from) {
     try {
-      ctx.panels.post(PANEL, { type: 'notice', text })
+      if (!view.active) ctx.panels.post(PANEL, { type: 'notice', text })
+      else if (isObj(from) && typeof from.view === 'string') {
+        if (views.has(from.view)) ctx.panels.post(PANEL, { type: 'notice', text }, { view: from.view })
+      } else for (const v of views.keys()) ctx.panels.post(PANEL, { type: 'notice', text }, { view: v })
     } catch {
       // the panel went away
     }
   }
 
-  async function act(m) {
+  // ---- the placement provider's memory and row actions (rules 5 and 8) ----
+
+  /** Who the provider was last told about each key: `kind \0 rev`. Cleared for a full push. */
+  let memSent = new Map()
+  let memChain = Promise.resolve()
+  let memQueued = false
+  let memFailedAt = -Infinity
+  // The provider the last full push went to: a diff is only ever sent on top of one (a diff queued before the
+  // provider's first set answered would otherwise go first).
+  let memBase = null
+  const memSig = (m) => keyOf(m.kind, m.rev)
+
+  /**
+   * What the provider should hold of Inbox's memory for the items in the feeds now, by key: a hidden item's entry
+   * (done or snooze at the stored rev), and `none` at the item's rev for one that came back (a new rev, a woken
+   * snooze): taken back.
+   */
+  function memoryWanted(t) {
+    const out = new Map()
+    for (const [key, e] of state.entries()) {
+      const item = view.live.get(key)
+      if (!item) continue
+      if (state.status(item, t).hidden) out.set(key, { source: e.pluginId, id: e.id, rev: e.rev, kind: e.kind, at: e.at })
+      else out.set(key, { source: e.pluginId, id: e.id, rev: item.rev, kind: 'none', at: t })
+    }
+    return out
+  }
+
+  /**
+   * One push, after the one before: `full` (the provider's first set) the newest 1000 entries for items in the
+   * feeds, replacing its set; else what changed since the last push. A failure is logged by the store (once a
+   * minute) and holds diff pushes for a minute; what was not taken goes with the next one.
+   */
+  function pushMemory(full) {
+    memChain = memChain
+      .then(async () => {
+        if (disposed || !placement) return
+        const info = placement.info()
+        if (!info || !info.loaded) return
+        const t = now()
+        if (!full && (memBase !== info.pluginId || t - memFailedAt < MEMORY_RETRY_MS)) return
+        if (full) memBase = info.pluginId
+        const wanted = memoryWanted(t)
+        let send
+        const dropped = []
+        if (full) {
+          send = [...wanted.values()].filter((m) => m.kind !== 'none').sort((a, b) => b.at - a.at).slice(0, MEMORY_FULL)
+        } else {
+          send = []
+          for (const [key, m] of wanted) if (memSent.get(key) !== memSig(m)) send.push(m)
+          for (const key of [...memSent.keys()]) {
+            if (wanted.has(key)) continue
+            const item = view.live.get(key)
+            // Undone or restored: taken back. Gone from its feed: nothing to say.
+            if (item) {
+              send.push({ source: item.source, id: item.id, rev: item.rev, kind: 'none', at: t })
+              dropped.push(key)
+            } else memSent.delete(key)
+          }
+          if (!send.length) return
+        }
+        const ok = await placement.memory(send, full)
+        if (!ok) {
+          memFailedAt = now()
+          if (full) memSent = new Map()
+          return
+        }
+        memFailedAt = -Infinity
+        if (full) memSent = new Map([...wanted].map(([key, m]) => [key, memSig(m)]))
+        else {
+          for (const m of send) memSent.set(keyOf(m.source, m.id), memSig(m))
+          for (const key of dropped) memSent.delete(key)
+        }
+      })
+      .catch((e) => ctx.log.warn(`memory: ${why(e)}`))
+    return memChain
+  }
+
+  /** A diff push soon (one for a burst of publishes). */
+  function scheduleMemory() {
+    if (memQueued || disposed) return
+    memQueued = true
+    queueMicrotask(() => {
+      memQueued = false
+      void pushMemory(false)
+    })
+  }
+
+  /** Is this message from the owner: the listener's `from` and main's word for that view now both say so (rule 8). */
+  function fromOwner(from) {
+    if (!isObj(from) || typeof from.view !== 'string' || from.access !== 'owner') return false
+    try {
+      return views.get(from.view) === 'owner' && ctx.views.access(from.view) === 'owner'
+    } catch {
+      return false
+    }
+  }
+
+  /** Wrong?'s data checked against what Inbox holds for the row (rule 8); null when it does not fit. */
+  function wrongData(m, pl) {
+    const groups = new Set(placement.groups().map((g) => g.id))
+    if (typeof m.group !== 'string' || !groups.has(m.group)) return null
+    const offered = new Set((pl.wrongChoices || []).map((c) => c.id))
+    const raw = m.actions === undefined ? [] : m.actions
+    if (!Array.isArray(raw) || raw.length > WRONG_SCAN || !raw.every((a) => typeof a === 'string' && offered.has(a))) return null
+    const note = typeof m.note === 'string' ? clean(m.note.slice(0, WRONG_NOTE_SCAN), PLACE_CAPS.wrongNote) || '' : ''
+    return { group: m.group, actions: [...new Set(raw)], note, improve: m.improve === true }
+  }
+
+  /**
+   * A row action of the provider's (`rowAction` with `action`, or `wrong`): only from an owner view, only one the
+   * row offers now, with a ref Inbox builds from its own copy (never the page's id or rev). A refusal from anyone
+   * else is dropped and logged by category; the provider's answer goes to the clicking view only.
+   */
+  async function placementAction(m, from) {
+    if (!view.active || !fromOwner(from)) {
+      ctx.log.warn(`${m.type}: refused, not from the owner's view or no placement provider in force`)
+      return
+    }
+    const it = liveByKey(m.key)
+    const pl = it ? placement.at(m.key) : null
+    const action = m.type === 'wrong' ? 'wrong' : m.action
+    const offered = pl && it && pl.rev === it.rev && judgedOf(m.key, it) ? (pl.rowActions || []).find((a) => a.id === action) : null
+    if (!offered) return notice('That row changed meanwhile: try again.', from)
+    const ref = { source: it.source, id: it.id, rev: it.rev }
+    let reply
+    if (action === 'wrong') {
+      const data = wrongData(m, pl)
+      if (!data) return notice('Wrong? was not sent: pick one of the groups and actions shown.', from)
+      reply = await placement.rowAction(ref, 'wrong', data)
+    } else reply = await placement.rowAction(ref, action)
+    if (!reply.ok) notice(`${offered.label} failed: ${reply.message || 'the placement provider refused'}`, from)
+  }
+
+  async function act(m, from) {
     switch (m.type) {
       case 'hello':
       case 'visible':
@@ -899,9 +1276,13 @@ function createInbox(ctx, opts = {}) {
       case 'act': {
         const action = m.type === 'open' ? 'open' : m.action
         const reply = await runAction(m.key, action)
-        if (!reply.ok) notice(`${reply.label || ACTION_NAMES[m.type]} failed: ${reply.message || 'the source refused'}`)
+        if (!reply.ok) notice(`${reply.label || ACTION_NAMES[m.type]} failed: ${reply.message || 'the source refused'}`, from)
         return
       }
+      case 'rowAction':
+      case 'wrong':
+        await placementAction(m, from)
+        return
       case 'done':
         await markDone(m.key)
         return
@@ -934,13 +1315,13 @@ function createInbox(ctx, opts = {}) {
     }
   }
 
-  async function onPanelMessage(m) {
+  async function onPanelMessage(m, from) {
     if (!isObj(m) || typeof m.type !== 'string') return
     try {
-      await act(m)
+      await act(m, from)
     } catch (e) {
       if (!e || e.logged !== true) ctx.log.warn(`${m.type}: ${why(e)}`)
-      notice(`${ACTION_NAMES[m.type] || 'That'} failed: ${why(e)}`)
+      notice(`${ACTION_NAMES[m.type] || 'That'} failed: ${why(e)}`, from)
     }
   }
 
@@ -1155,9 +1536,13 @@ function createInbox(ctx, opts = {}) {
   /** The list as `ccc inbox` numbers it: every group in order, with the rule that placed each row. */
   function cliRows() {
     const out = []
-    for (const g of view.groups) {
+    // `ccc` runs in the owner's Claude tabs: the owner's groups, and a placed row's summary and `why` (rule 9).
+    for (const g of shownGroups()) {
       for (const r of g.rows) {
-        out.push({ key: r.key, item: r.item, pluginId: r.item.source, id: r.item.id, title: r.item.title, badge: descOf(r.item.source).badge, group: g.name, groupId: g.id, reason: r.placement.reason, at: r.item.time, ...(r.item.line ? { line: r.item.line, lineBy: r.item.lineBy } : {}) })
+        const pl = r.pl || null
+        const line = r.item.line && !(pl && pl.summary) ? { line: r.item.line, lineBy: r.item.lineBy } : {}
+        const placed = pl ? { placedBy: placement.label(), ...(pl.summary ? { summary: pl.summary } : {}), ...(pl.why ? { why: pl.why } : {}) } : {}
+        out.push({ key: r.key, item: r.item, pluginId: r.item.source, id: r.item.id, title: r.item.title, badge: descOf(r.item.source).badge, group: g.name, groupId: g.id, reason: pl ? null : r.placement.reason, at: r.item.time, ...line, ...placed })
       }
     }
     return out
@@ -1300,6 +1685,7 @@ function createInbox(ctx, opts = {}) {
     sources.dispose()
     if (fresh) fresh.dispose()
     if (annotations) annotations.dispose()
+    if (placement) placement.dispose()
     jev.dispose()
     disposeAll()
   }

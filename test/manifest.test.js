@@ -27,7 +27,7 @@ const noComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/
 
 test('the manifest: id, api, entry points exist, the CLI, the panel with the agenda slot, the settings page', () => {
   assert.equal(manifest.id, 'bronos.inbox')
-  assert.equal(manifest.version, '0.5.0')
+  assert.equal(manifest.version, '0.6.0')
   assert.equal(manifest.api, 1)
   assert.equal(manifest.license, 'MIT')
   assert.equal(manifest.author, 'Oleg Bronzov')
@@ -53,8 +53,10 @@ test('the manifest: id, api, entry points exist, the CLI, the panel with the age
   assert.equal(manifest.contributes.settings.app, undefined, 'no schema form: the rules editor is the page')
 })
 
-test('services: uses inbox-feed 2, inbox-annotate 1 and jev 1 (no calendar), collects both inbox names (a subset of uses), provides inbox 1', () => {
-  assert.deepEqual(manifest.services.uses, { 'inbox-feed': 2, 'inbox-annotate': 1, jev: 1 })
+test('services: uses inbox-feed 2, inbox-annotate 1, inbox-placement 1 and jev 1 (no calendar), collects both inbox names (a subset of uses), provides inbox 1', () => {
+  assert.deepEqual(manifest.services.uses, { 'inbox-feed': 2, 'inbox-annotate': 1, 'inbox-placement': 1, jev: 1 })
+  // The placement provider is the project's pick, never every provider: used, not collected.
+  assert.equal(manifest.services.collects.includes('inbox-placement'), false)
   assert.deepEqual(manifest.services.collects, ['inbox-feed', 'inbox-annotate'])
   for (const name of manifest.services.collects) assert.ok(Object.hasOwn(manifest.services.uses, name), name)
   assert.deepEqual(manifest.services.provides, { inbox: 1 })
@@ -79,4 +81,16 @@ test('example data only: no address outside example domains in the sources and t
       assert.match(m[1], /(^|\.)example\.(com|org)$|^anthropic\.com$|^gmail\.com$/, `${file}: ${m[0]}`)
     }
   }
+})
+
+test('placement is read only through use: no useAll of inbox-placement anywhere in the host', () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const dir = path.join(__dirname, '..', 'dist')
+  const files = [path.join(dir, 'host.js'), ...fs.readdirSync(path.join(dir, 'lib')).map((f) => path.join(dir, 'lib', f))]
+  for (const f of files) {
+    const src = fs.readFileSync(f, 'utf8')
+    assert.equal(/useAll\(\s*(['"`])inbox-placement\1/.test(src) || /useAll\(\s*SERVICE\s*\)/.test(src), false, f)
+  }
+  assert.match(fs.readFileSync(path.join(dir, 'lib', 'placement.js'), 'utf8'), /services\.use\(SERVICE\)/)
 })

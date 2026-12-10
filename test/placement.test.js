@@ -6,17 +6,13 @@ const assert = require('node:assert/strict')
 const F = require('../dist/lib/feed')
 const { createPlacement, MEMORY_PAGE } = require('../dist/lib/placement')
 const { keyOf } = require('../dist/lib/util')
-const { fakeCtx, fakePlacement, flush } = require('./fakes')
+const { fakeCtx, fakePlacement, fakeAnnotator, item2, NOW, HOUR } = require('./fakes')
+const { settle, P, GROUPS, active, stateOf, rowsBy, rowIn } = require('./placement-fixtures')
 
 const T = { timeout: 10000 }
-async function settle() {
-  for (let i = 0; i < 20; i++) await flush()
-}
 const RLO = '\u{202e}'
 const ZW = '\u{200b}'
 
-const P = (id, o = {}) => ({ source: 'bronos.mail', id, rev: o.rev || `${id}-r1`, state: o.state || 'judged', ...(o.state === 'pending' ? {} : { group: o.group || 'act' }), ...o.extra })
-const GROUPS = [{ id: 'act', name: 'To act on', badge: true }, { id: 'fyi', name: 'FYI' }]
 
 test('placementOf: required fields, caps, invisible characters stripped, unknown fields dropped', T, () => {
   assert.equal(F.placementOf({ source: 'a', id: '1', rev: 'r' }).placement, null, 'no state')
@@ -279,4 +275,138 @@ test('dispose unsubscribes every listener', T, async () => {
   assert.equal(ctx.placementListenerCount(), 4)
   store.dispose()
   assert.equal(ctx.placementListenerCount(), 0)
+})
+
+const MIN = 60000
+
+test('active: Not judged yet first, the provider\'s groups, Rest; rows by score then time; an unjudged row ordered by Inbox\'s rules', T, async () => {
+  const items = [
+    item2('a1', { time: NOW - 10 * MIN }), item2('a2', { time: NOW - 5 * MIN }), item2('a3', { time: NOW - MIN }), item2('f1'),
+    item2('old', { rev: 'old-r2' }), item2('nogroup'), item2('pend'),
+    item2('u-urgent', { title: 'urgent thing', time: NOW - 3 * HOUR }), item2('u-none', { time: NOW - 2 * MIN }), item2('u-deleted', { title: 'old group', time: NOW - 4 * MIN }),
+    item2('bulk', { labels: ['bulk'] }),
+  ]
+  const sync = {
+    groups: [{ id: 'act', name: 'To act on', badge: true, today: 4 }, { id: 'fyi', name: 'FYI', special: true }],
+    placements: [
+      P('a1', { extra: { score: 80, summary: 'Ann asks for the report', why: 'asks you directly', due: 'Friday', notes: ['would mark read'], rowActions: [{ id: 'wrong', label: 'Wrong?' }], wrongChoices: [{ id: 'not:markRead', label: 'Mark read' }] } }),
+      P('a2', { extra: { score: 20 } }),
+      P('a3'),
+      P('f1', { group: 'fyi', state: 'stale', extra: { rowActions: [{ id: 'undo', label: 'Undo' }] } }),
+      P('old', { rev: 'old-r1' }),
+      P('nogroup', { group: 'nope' }),
+      P('pend', { state: 'pending' }),
+    ],
+    status: { text: 'on · 2 would-do' },
+  }
+  const { ctx, inbox } = await active({ items, sync })
+  const s = stateOf(ctx, 'desktop')
+  assert.deepEqual(s.groups.map((g) => g.id), ['_unjudged', 'act', 'fyi', 'rest'])
+  // Not judged yet: the rule to Now first (an old placement rev, an unknown group and a pending one count as not
+  // judged), then the rows no rule placed (Rest's position), each by time. A rule to Rest, and a rule to a group
+  // since deleted, go to Rest. A provider group by score, unscored last.
+  assert.deepEqual(rowsBy(s), {
+    _unjudged: ['u-urgent', 'u-none', 'nogroup', 'old', 'pend'],
+    act: ['a1', 'a2', 'a3'],
+    fyi: ['f1'],
+    rest: ['u-deleted', 'bulk'],
+  })
+  const g = Object.fromEntries(s.groups.map((x) => [x.id, x]))
+  assert.equal(g._unjudged.name, 'Not judged yet')
+  assert.equal(g._unjudged.notJudged, true)
+  assert.equal(g._unjudged.collapsed, false)
+  assert.equal(g.fyi.special, true)
+  assert.equal(g.fyi.collapsed, true)
+  assert.equal(g.act.today, 4)
+  assert.equal('today' in g.fyi, false)
+  const a1 = rowIn(s, 'a1')
+  assert.equal(a1.summary, 'Ann asks for the report')
+  assert.equal(a1.why, 'asks you directly')
+  assert.equal(a1.due, 'Friday')
+  assert.deepEqual(a1.notes, ['would mark read'])
+  assert.deepEqual(a1.rowActions, [{ id: 'wrong', label: 'Wrong?' }])
+  assert.deepEqual(a1.wrongChoices, [{ id: 'not:markRead', label: 'Mark read' }])
+  assert.equal('reason' in a1, false, 'a placed row has no rule reason')
+  const un = rowIn(s, 'u-urgent')
+  assert.equal(un.notJudged, true)
+  assert.match(un.reason, /^rule 1/)
+  assert.equal('summary' in un || 'rowActions' in un, false)
+  assert.deepEqual(s.placement, { label: 'Secretary', status: 'on · 2 would-do' })
+  // The badge: unread rows of Not judged yet and the provider's badge groups (act), one count.
+  assert.equal(ctx.badges.at(-1), 5 + 3)
+  assert.deepEqual(await ctx.provided.inbox.groups(), [{ id: '_unjudged', name: 'Not judged yet' }, { id: 'act', name: 'To act on' }, { id: 'fyi', name: 'FYI' }, { id: 'rest', name: 'Rest' }])
+  inbox.dispose()
+})
+
+test('a score-only change re-sorts; a new rev unplaces the row until the provider places that rev', T, async () => {
+  const items = [item2('a1', { time: NOW - 3 * MIN }), item2('a2', { time: NOW - 2 * MIN }), item2('a3', { time: NOW - MIN })]
+  const { ctx, inbox } = await active({ items, sync: { groups: GROUPS, placements: [P('a1', { extra: { score: 50 } }), P('a2', { extra: { score: 40 } }), P('a3')] } })
+  assert.deepEqual(rowsBy(stateOf(ctx, 'desktop')).act, ['a1', 'a2', 'a3'])
+  ctx.emitPlacement('bronos.secretary', 'placement', P('a3', { extra: { score: 90 } }))
+  await settle()
+  assert.deepEqual(rowsBy(stateOf(ctx, 'desktop')).act, ['a3', 'a1', 'a2'])
+  ctx.emitFeed('bronos.mail', 'item', item2('a1', { rev: 'a1-r2', time: NOW - 3 * MIN }))
+  await settle()
+  assert.deepEqual(rowsBy(stateOf(ctx, 'desktop')), { _unjudged: ['a1'], act: ['a3', 'a2'] })
+  ctx.emitPlacement('bronos.secretary', 'placement', P('a1', { rev: 'a1-r2', state: 'stale', extra: { score: 50 } }))
+  await settle()
+  assert.deepEqual(rowsBy(stateOf(ctx, 'desktop')), { act: ['a3', 'a1', 'a2'] })
+  inbox.dispose()
+})
+
+test('the provider\'s own annotations are not read; another annotator\'s line shows only on a row with no summary', T, async () => {
+  const items = [item2('a1'), item2('a2'), item2('u1')]
+  const own = fakeAnnotator({ label: 'Secretary notes' }, ['a1', 'a2', 'u1'].map((id) => ({ source: 'bronos.mail', id, rev: `${id}-r1`, line: 'OWN LINE', labels: ['urgent-own'] })))
+  const fm = fakeAnnotator({ label: 'Summary' }, ['a1', 'a2', 'u1'].map((id) => ({ source: 'bronos.mail', id, rev: `${id}-r1`, line: `fm ${id}`, labels: ['fm-label'] })))
+  const { ctx, inbox } = await active({ items, annotators: { 'bronos.secretary': own, 'bronos.fm': fm }, sync: { groups: GROUPS, placements: [P('a1', { extra: { summary: 'the summary' } }), P('a2')] } })
+  const s = stateOf(ctx, 'desktop')
+  assert.equal(rowIn(s, 'a1').summary, 'the summary')
+  assert.equal('line' in rowIn(s, 'a1'), false)
+  assert.equal(rowIn(s, 'a2').line, 'fm a2')
+  assert.equal(rowIn(s, 'u1').line, 'fm u1')
+  assert.deepEqual(rowIn(s, 'u1').labels, ['fm-label'])
+  assert.deepEqual(s.annotators.map((a) => a.pluginId), ['bronos.fm'])
+  for (const view of ['desktop', 'web:1']) assert.equal(JSON.stringify(ctx.postsTo(view)).includes('OWN LINE'), false, view)
+  inbox.dispose()
+})
+
+test('the pick read by polling: the provider removed turns placement off (one broadcast state again)', T, async () => {
+  const { ctx, inbox } = await active({ items: [item2('a1')], sync: { groups: GROUPS, placements: [P('a1')] } })
+  assert.ok(rowsBy(stateOf(ctx, 'desktop')).act)
+  ctx.removePlacement('bronos.secretary')
+  const n = ctx.posts.length
+  await inbox.tick()
+  await settle()
+  const after = ctx.posts.slice(n).filter((m) => m.type === 'state')
+  assert.ok(after.length >= 1)
+  assert.ok(ctx.postOpts.slice(n).every((o) => o === null), 'broadcast again')
+  assert.deepEqual(after.at(-1).groups.map((g) => g.id), ['now', 'mail', 'rest'])
+  inbox.dispose()
+})
+
+test('search in the owner\'s state covers the summary and why; a guest\'s does not', T, async () => {
+  const { ctx, inbox } = await active({ items: [item2('a1'), item2('a2')], sync: { groups: GROUPS, placements: [P('a1', { extra: { summary: 'quarterly figures', why: 'budget owner' } })] } })
+  await ctx.sendPanel({ type: 'search', query: 'budget' }, { view: 'desktop', access: 'owner' })
+  await settle()
+  assert.deepEqual(stateOf(ctx, 'desktop').search.groups.map((g) => [g.id, g.rows.map((r) => r.id)]), [['act', ['a1']]])
+  assert.equal(stateOf(ctx, 'desktop').search.groups[0].rows[0].summary, 'quarterly figures')
+  assert.deepEqual(stateOf(ctx, 'web:1').search.groups, [])
+  inbox.dispose()
+})
+
+test('the inbox service while active: a new row waits for a judged placement, its line is the summary; unjudged after 20 s goes out in Not judged yet', T, async () => {
+  const { ctx, clock, timers, inbox } = await active({ items: [] })
+  clock.t = NOW + MIN
+  ctx.emitFeed('bronos.mail', 'item', item2('n1', { time: NOW + MIN - 1000 }))
+  ctx.emitFeed('bronos.mail', 'item', item2('n2', { time: NOW + MIN - 1000 }))
+  await settle()
+  assert.deepEqual(ctx.news(), [], 'both wait for a judged placement')
+  ctx.emitPlacement('bronos.secretary', 'placement', P('n1', { extra: { summary: 'Ann needs the deck' } }))
+  await settle()
+  assert.deepEqual(ctx.news().map((e) => [e.key.split(':')[1], e.group, e.line]), [['n1', 'act', 'Ann needs the deck']])
+  clock.t += 21000
+  timers.fire()
+  await settle()
+  assert.deepEqual(ctx.news().map((e) => [e.key.split(':')[1], e.group, e.groupName]), [['n1', 'act', 'To act on'], ['n2', '_unjudged', 'Not judged yet']])
+  inbox.dispose()
 })

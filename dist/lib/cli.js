@@ -99,6 +99,9 @@ function formatList(rows, now, setName = null) {
     out.push(`${i + 1}. [${oneLine(r.badge, 12)}] ${oneLine(r.title, MAX_TITLE)} (${age(r.at, now)}) ${refOf(r)}`)
     // An annotator's line (the row's line in the panel), with who wrote it: another plugin's text.
     if (r.line) out.push(`     line: ${oneLine(r.line, MAX_LINE)} (by ${oneLine(r.lineBy, 80)})`)
+    // A row the placement provider placed: its summary and its reason instead of a rule's.
+    if (r.summary) out.push(`     summary: ${oneLine(r.summary, MAX_LINE)}`)
+    if (r.placedBy) out.push(`     placed by ${oneLine(r.placedBy, 40)}${r.why ? `: ${oneLine(r.why, MAX_REASON)}` : ''}`)
     if (r.reason) out.push(`     ${oneLine(r.reason, MAX_REASON)}`)
   })
   return `${out.join('\n')}\n`
@@ -111,6 +114,12 @@ function formatList(rows, now, setName = null) {
 function formatWhy(row, traceText, setName = null) {
   const lines = String(traceText).split('\n')
   const out = [`${oneLine(row.title, MAX_TITLE)} (${refOf(row)})`]
+  // Placed by the placement provider: say so first; the rules' trace below is what Inbox would do without it.
+  if (row.placedBy) {
+    out.push(`placed in ${oneLine(row.group, 40)} by ${oneLine(row.placedBy, 40)}${row.why ? `: ${oneLine(row.why, MAX_REASON)}` : ''}`)
+    if (row.summary) out.push(`summary: ${oneLine(row.summary, MAX_LINE)}`)
+    out.push("Inbox's rules (used while it does not place the row):")
+  }
   if (setName) out.push(`by ${oneLine(setName, 40)}:`)
   for (const l of lines.slice(0, MAX_TRACE_LINES)) out.push(oneLine(l, MAX_REASON))
   if (lines.length > MAX_TRACE_LINES) out.push(`… ${lines.length - MAX_TRACE_LINES} more lines`)
