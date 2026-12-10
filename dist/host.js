@@ -256,7 +256,7 @@ function createInbox(ctx, opts = {}) {
   }
 
   // The placement provider (lib/placement.js): only on an app with `services.provider` (the pick is read with it)
-  // and `ctx.views` (the per-view posts a provider's fields need, D31): on any other app Inbox is 0.5.0 exactly.
+  // and `ctx.views` (the per-view posts that keep a provider's fields from guests): on any other app Inbox is 0.5.0 exactly.
   // `views` is every view a page of ours is open in, with main's word for who is behind it; a view not in it
   // gets no post while a provider is active.
   const canPlace =

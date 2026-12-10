@@ -163,4 +163,12 @@ answer yet; it never asks Jev.
   then `ccc inbox rules add '{"group":"<id>","when":[{"field":"title","op":"contains","value":"invoice"}]}'`.
 - "Keep the RSS source out": `ccc inbox rules add '{"group":"rest","when":[{"field":"source","op":"is","value":"<plugin id>"}]}' --at 1`.
 - "Why is this in Rest?": `ccc inbox why <n>`: "no rule" means none held; the trace says why each failed.
+
+## With a placement provider (Secretary)
+
+When the project's placement provider is active, `ccc inbox` shows its groups, and a row it placed says
+`placed by <name>` with its reason: your rules did not place that row, so editing them will not move it (use
+Wrong? on the row in the panel). Your rules still place every row it has not judged: a rule to Rest sends the
+row to Rest; any other rule, or none, puts it in **Not judged yet**, ordered by where that rule's group stands
+in your list. `ccc inbox why <n>` on a placed row says who placed it first, then what your rules would do.
 - "Urgent mail first": `{"group":"now","when":[{"field":"sourceKind","op":"is","value":"mail"}],"jev":{"question":"Is this urgent?","min":0.8}}`.
