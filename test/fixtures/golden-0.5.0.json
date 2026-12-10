@@ -1,0 +1,3859 @@
+{
+ "steps": [
+  {
+   "name": "first",
+   "posts": 1,
+   "badges": 1
+  },
+  {
+   "name": "rules",
+   "posts": 2,
+   "badges": 1
+  },
+  {
+   "name": "jev",
+   "posts": 3,
+   "badges": 1
+  },
+  {
+   "name": "item",
+   "posts": 4,
+   "badges": 2
+  },
+  {
+   "name": "line",
+   "posts": 5,
+   "badges": 2
+  },
+  {
+   "name": "fresh",
+   "posts": 5,
+   "badges": 2
+  },
+  {
+   "name": "hello",
+   "posts": 6,
+   "badges": 2
+  },
+  {
+   "name": "done",
+   "posts": 7,
+   "badges": 3
+  },
+  {
+   "name": "undo",
+   "posts": 8,
+   "badges": 4
+  },
+  {
+   "name": "snooze",
+   "posts": 9,
+   "badges": 5
+  },
+  {
+   "name": "search",
+   "posts": 10,
+   "badges": 5
+  },
+  {
+   "name": "groupOpen",
+   "posts": 11,
+   "badges": 5
+  },
+  {
+   "name": "act",
+   "posts": 11,
+   "badges": 5
+  },
+  {
+   "name": "act refused",
+   "posts": 12,
+   "badges": 5
+  },
+  {
+   "name": "gone",
+   "posts": 13,
+   "badges": 5
+  },
+  {
+   "name": "tick",
+   "posts": 14,
+   "badges": 6
+  }
+ ],
+ "groups": [
+  {
+   "id": "now",
+   "name": "Now"
+  },
+  {
+   "id": "ops",
+   "name": "Ops"
+  },
+  {
+   "id": "chat",
+   "name": "Chat"
+  },
+  {
+   "id": "mail",
+   "name": "Mail"
+  },
+  {
+   "id": "jira",
+   "name": "Jira"
+  },
+  {
+   "id": "rest",
+   "name": "Rest"
+  }
+ ],
+ "cli": {
+  "list": {
+   "stdout": "Inbox: 6 items\nNow (3)\n1. [CHAT] Fresh question (1h) bronos.chat:c3\n     line: Ann asks a fresh question. (by bronos.fm)\n     rule 4: sourceKind is chat and mentionsMe is true\n2. [CHAT] Item c2 (2h) bronos.chat:c2\n     rule 4: sourceKind is chat and mentionsMe is true\n3. [MAIL] Deploy window tonight (3h) bronos.mail:m1\n     line: Ann asks to move the deploy window. (by bronos.fm)\n     rule 2: labels has needs-reply\nChat (1)\n4. [CHAT] Item c1 (3h) bronos.chat:c1\n     rule 6: sourceKind is chat\nMail (1)\n5. [MAIL] Item m3 (2h) bronos.mail:m3\n     rule 7: sourceKind is mail\nJira (1)\n6. [JIRA] Item APP-1 (3h) bronos.jira:APP-1\n     rule 8: sourceKind is issues\n"
+  },
+  "why": {
+   "stdout": "Fresh question (bronos.chat:c3)\nby the global rules:\nrule 1 → Ops: failed: title contains deploy (was: Fresh question)\nrule 2 → Now: failed: labels has needs-reply (was: none)\nrule 3 → Rest: failed: read is true (was: false)\nrule 4 → Now: held: sourceKind is chat and mentionsMe is true\nrule 5 → Now: not checked\nrule 6 → Chat: not checked\nrule 7 → Mail: not checked\nrule 8 → Jira: not checked\nplaced in Now: rule 4: sourceKind is chat and mentionsMe is true\n"
+  }
+ },
+ "posts": [
+  {
+   "type": "state",
+   "version": 2,
+   "now": 1793709720000,
+   "updatedAt": 1793709720000,
+   "groups": [
+    {
+     "id": "now",
+     "name": "Now",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.chat\u0000c2",
+       "source": "bronos.chat",
+       "id": "c2",
+       "title": "Item c2",
+       "time": 1793709600000,
+       "to": "direct",
+       "labels": [],
+       "read": false,
+       "mentionsMe": true,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 2: sourceKind is chat and mentionsMe is true",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "chat",
+     "name": "Chat",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.chat\u0000c1",
+       "source": "bronos.chat",
+       "id": "c1",
+       "title": "Item c1",
+       "time": 1793706120000,
+       "from": {
+        "name": "Ann Example"
+       },
+       "to": "group",
+       "place": {
+        "kind": "channel",
+        "name": "Ops"
+       },
+       "labels": [],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 4: sourceKind is chat",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "mail",
+     "name": "Mail",
+     "collapsed": false,
+     "badge": true,
+     "count": 2,
+     "unread": 2,
+     "rows": [
+      {
+       "key": "bronos.mail\u0000m3",
+       "source": "bronos.mail",
+       "id": "m3",
+       "title": "Item m3",
+       "time": 1793709420000,
+       "labels": [
+        "billing"
+       ],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 5: sourceKind is mail",
+       "jev": null,
+       "back": false
+      },
+      {
+       "key": "bronos.mail\u0000m1",
+       "source": "bronos.mail",
+       "id": "m1",
+       "title": "Deploy window tonight",
+       "preview": "Can we move it?",
+       "line": "Ann asks to move the deploy window.",
+       "lineBy": "bronos.fm",
+       "time": 1793706120000,
+       "labels": [
+        "needs-reply"
+       ],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [
+        {
+         "id": "markRead",
+         "label": "Mark read"
+        }
+       ],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 5: sourceKind is mail",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "jira",
+     "name": "Jira",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.jira\u0000APP-1",
+       "source": "bronos.jira",
+       "id": "APP-1",
+       "title": "Item APP-1",
+       "time": 1793706120000,
+       "place": {
+        "kind": "project",
+        "name": "APP",
+        "status": "In Progress"
+       },
+       "labels": [],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "JIRA",
+       "color": "blue",
+       "label": "Jira",
+       "kind": "issues",
+       "reason": "rule 6: sourceKind is issues",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "rest",
+     "name": "Rest",
+     "collapsed": true,
+     "badge": false,
+     "count": 1,
+     "unread": 0,
+     "rows": [
+      {
+       "key": "bronos.mail\u0000m2",
+       "source": "bronos.mail",
+       "id": "m2",
+       "title": "Item m2",
+       "time": 1793698920000,
+       "labels": [],
+       "read": true,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 1: read is true",
+       "jev": null,
+       "back": false
+      }
+     ]
+    }
+   ],
+   "sources": [
+    {
+     "pluginId": "bronos.chat",
+     "label": "Chat",
+     "badge": "CHAT",
+     "color": "green",
+     "kind": "chat",
+     "state": "ok",
+     "count": 2,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 2
+    },
+    {
+     "pluginId": "bronos.mail",
+     "label": "Mail",
+     "badge": "MAIL",
+     "color": "red",
+     "kind": "mail",
+     "state": "ok",
+     "count": 3,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 3
+    },
+    {
+     "pluginId": "bronos.jira",
+     "label": "Jira",
+     "badge": "JIRA",
+     "color": "blue",
+     "kind": "issues",
+     "state": "ok",
+     "count": 1,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 1
+    }
+   ],
+   "done": {
+    "count": 0,
+    "rows": []
+   },
+   "search": null,
+   "undo": null,
+   "agenda": "top",
+   "annotators": [
+    {
+     "pluginId": "bronos.fm",
+     "label": "Summary"
+    }
+   ],
+   "groupsOpen": {},
+   "limited": null
+  },
+  {
+   "type": "state",
+   "version": 2,
+   "now": 1793709720000,
+   "updatedAt": 1793709720000,
+   "groups": [
+    {
+     "id": "now",
+     "name": "Now",
+     "collapsed": false,
+     "badge": true,
+     "count": 2,
+     "unread": 2,
+     "rows": [
+      {
+       "key": "bronos.chat\u0000c2",
+       "source": "bronos.chat",
+       "id": "c2",
+       "title": "Item c2",
+       "time": 1793709600000,
+       "to": "direct",
+       "labels": [],
+       "read": false,
+       "mentionsMe": true,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 4: sourceKind is chat and mentionsMe is true",
+       "jev": null,
+       "back": false
+      },
+      {
+       "key": "bronos.mail\u0000m1",
+       "source": "bronos.mail",
+       "id": "m1",
+       "title": "Deploy window tonight",
+       "preview": "Can we move it?",
+       "line": "Ann asks to move the deploy window.",
+       "lineBy": "bronos.fm",
+       "time": 1793706120000,
+       "labels": [
+        "needs-reply"
+       ],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [
+        {
+         "id": "markRead",
+         "label": "Mark read"
+        }
+       ],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 2: labels has needs-reply · rule 1: Jev…",
+       "jev": "pending",
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "ops",
+     "name": "Ops",
+     "collapsed": false,
+     "badge": false,
+     "count": 0,
+     "unread": 0,
+     "rows": []
+    },
+    {
+     "id": "chat",
+     "name": "Chat",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.chat\u0000c1",
+       "source": "bronos.chat",
+       "id": "c1",
+       "title": "Item c1",
+       "time": 1793706120000,
+       "from": {
+        "name": "Ann Example"
+       },
+       "to": "group",
+       "place": {
+        "kind": "channel",
+        "name": "Ops"
+       },
+       "labels": [],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 6: sourceKind is chat",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "mail",
+     "name": "Mail",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.mail\u0000m3",
+       "source": "bronos.mail",
+       "id": "m3",
+       "title": "Item m3",
+       "time": 1793709420000,
+       "labels": [
+        "billing"
+       ],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 7: sourceKind is mail",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "jira",
+     "name": "Jira",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.jira\u0000APP-1",
+       "source": "bronos.jira",
+       "id": "APP-1",
+       "title": "Item APP-1",
+       "time": 1793706120000,
+       "place": {
+        "kind": "project",
+        "name": "APP",
+        "status": "In Progress"
+       },
+       "labels": [],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "JIRA",
+       "color": "blue",
+       "label": "Jira",
+       "kind": "issues",
+       "reason": "rule 8: sourceKind is issues",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "rest",
+     "name": "Rest",
+     "collapsed": true,
+     "badge": false,
+     "count": 1,
+     "unread": 0,
+     "rows": [
+      {
+       "key": "bronos.mail\u0000m2",
+       "source": "bronos.mail",
+       "id": "m2",
+       "title": "Item m2",
+       "time": 1793698920000,
+       "labels": [],
+       "read": true,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 3: read is true",
+       "jev": null,
+       "back": false
+      }
+     ]
+    }
+   ],
+   "sources": [
+    {
+     "pluginId": "bronos.chat",
+     "label": "Chat",
+     "badge": "CHAT",
+     "color": "green",
+     "kind": "chat",
+     "state": "ok",
+     "count": 2,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 2
+    },
+    {
+     "pluginId": "bronos.mail",
+     "label": "Mail",
+     "badge": "MAIL",
+     "color": "red",
+     "kind": "mail",
+     "state": "ok",
+     "count": 3,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 3
+    },
+    {
+     "pluginId": "bronos.jira",
+     "label": "Jira",
+     "badge": "JIRA",
+     "color": "blue",
+     "kind": "issues",
+     "state": "ok",
+     "count": 1,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 1
+    }
+   ],
+   "done": {
+    "count": 0,
+    "rows": []
+   },
+   "search": null,
+   "undo": null,
+   "agenda": "top",
+   "annotators": [
+    {
+     "pluginId": "bronos.fm",
+     "label": "Summary"
+    }
+   ],
+   "groupsOpen": {},
+   "limited": null
+  },
+  {
+   "type": "state",
+   "version": 2,
+   "now": 1793709720000,
+   "updatedAt": 1793709720000,
+   "groups": [
+    {
+     "id": "now",
+     "name": "Now",
+     "collapsed": false,
+     "badge": true,
+     "count": 2,
+     "unread": 2,
+     "rows": [
+      {
+       "key": "bronos.chat\u0000c2",
+       "source": "bronos.chat",
+       "id": "c2",
+       "title": "Item c2",
+       "time": 1793709600000,
+       "to": "direct",
+       "labels": [],
+       "read": false,
+       "mentionsMe": true,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 4: sourceKind is chat and mentionsMe is true",
+       "jev": null,
+       "back": false
+      },
+      {
+       "key": "bronos.mail\u0000m1",
+       "source": "bronos.mail",
+       "id": "m1",
+       "title": "Deploy window tonight",
+       "preview": "Can we move it?",
+       "line": "Ann asks to move the deploy window.",
+       "lineBy": "bronos.fm",
+       "time": 1793706120000,
+       "labels": [
+        "needs-reply"
+       ],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [
+        {
+         "id": "markRead",
+         "label": "Mark read"
+        }
+       ],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 2: labels has needs-reply",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "ops",
+     "name": "Ops",
+     "collapsed": false,
+     "badge": false,
+     "count": 0,
+     "unread": 0,
+     "rows": []
+    },
+    {
+     "id": "chat",
+     "name": "Chat",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.chat\u0000c1",
+       "source": "bronos.chat",
+       "id": "c1",
+       "title": "Item c1",
+       "time": 1793706120000,
+       "from": {
+        "name": "Ann Example"
+       },
+       "to": "group",
+       "place": {
+        "kind": "channel",
+        "name": "Ops"
+       },
+       "labels": [],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 6: sourceKind is chat",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "mail",
+     "name": "Mail",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.mail\u0000m3",
+       "source": "bronos.mail",
+       "id": "m3",
+       "title": "Item m3",
+       "time": 1793709420000,
+       "labels": [
+        "billing"
+       ],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 7: sourceKind is mail",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "jira",
+     "name": "Jira",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.jira\u0000APP-1",
+       "source": "bronos.jira",
+       "id": "APP-1",
+       "title": "Item APP-1",
+       "time": 1793706120000,
+       "place": {
+        "kind": "project",
+        "name": "APP",
+        "status": "In Progress"
+       },
+       "labels": [],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "JIRA",
+       "color": "blue",
+       "label": "Jira",
+       "kind": "issues",
+       "reason": "rule 8: sourceKind is issues",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "rest",
+     "name": "Rest",
+     "collapsed": true,
+     "badge": false,
+     "count": 1,
+     "unread": 0,
+     "rows": [
+      {
+       "key": "bronos.mail\u0000m2",
+       "source": "bronos.mail",
+       "id": "m2",
+       "title": "Item m2",
+       "time": 1793698920000,
+       "labels": [],
+       "read": true,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 3: read is true",
+       "jev": null,
+       "back": false
+      }
+     ]
+    }
+   ],
+   "sources": [
+    {
+     "pluginId": "bronos.chat",
+     "label": "Chat",
+     "badge": "CHAT",
+     "color": "green",
+     "kind": "chat",
+     "state": "ok",
+     "count": 2,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 2
+    },
+    {
+     "pluginId": "bronos.mail",
+     "label": "Mail",
+     "badge": "MAIL",
+     "color": "red",
+     "kind": "mail",
+     "state": "ok",
+     "count": 3,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 3
+    },
+    {
+     "pluginId": "bronos.jira",
+     "label": "Jira",
+     "badge": "JIRA",
+     "color": "blue",
+     "kind": "issues",
+     "state": "ok",
+     "count": 1,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 1
+    }
+   ],
+   "done": {
+    "count": 0,
+    "rows": []
+   },
+   "search": null,
+   "undo": null,
+   "agenda": "top",
+   "annotators": [
+    {
+     "pluginId": "bronos.fm",
+     "label": "Summary"
+    }
+   ],
+   "groupsOpen": {},
+   "limited": null
+  },
+  {
+   "type": "state",
+   "version": 2,
+   "now": 1793709780000,
+   "updatedAt": 1793709780000,
+   "groups": [
+    {
+     "id": "now",
+     "name": "Now",
+     "collapsed": false,
+     "badge": true,
+     "count": 3,
+     "unread": 3,
+     "rows": [
+      {
+       "key": "bronos.chat\u0000c3",
+       "source": "bronos.chat",
+       "id": "c3",
+       "title": "Fresh question",
+       "time": 1793709779000,
+       "labels": [],
+       "read": false,
+       "mentionsMe": true,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 4: sourceKind is chat and mentionsMe is true",
+       "jev": null,
+       "back": false
+      },
+      {
+       "key": "bronos.chat\u0000c2",
+       "source": "bronos.chat",
+       "id": "c2",
+       "title": "Item c2",
+       "time": 1793709600000,
+       "to": "direct",
+       "labels": [],
+       "read": false,
+       "mentionsMe": true,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 4: sourceKind is chat and mentionsMe is true",
+       "jev": null,
+       "back": false
+      },
+      {
+       "key": "bronos.mail\u0000m1",
+       "source": "bronos.mail",
+       "id": "m1",
+       "title": "Deploy window tonight",
+       "preview": "Can we move it?",
+       "line": "Ann asks to move the deploy window.",
+       "lineBy": "bronos.fm",
+       "time": 1793706120000,
+       "labels": [
+        "needs-reply"
+       ],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [
+        {
+         "id": "markRead",
+         "label": "Mark read"
+        }
+       ],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 2: labels has needs-reply",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "ops",
+     "name": "Ops",
+     "collapsed": false,
+     "badge": false,
+     "count": 0,
+     "unread": 0,
+     "rows": []
+    },
+    {
+     "id": "chat",
+     "name": "Chat",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.chat\u0000c1",
+       "source": "bronos.chat",
+       "id": "c1",
+       "title": "Item c1",
+       "time": 1793706120000,
+       "from": {
+        "name": "Ann Example"
+       },
+       "to": "group",
+       "place": {
+        "kind": "channel",
+        "name": "Ops"
+       },
+       "labels": [],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 6: sourceKind is chat",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "mail",
+     "name": "Mail",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.mail\u0000m3",
+       "source": "bronos.mail",
+       "id": "m3",
+       "title": "Item m3",
+       "time": 1793709420000,
+       "labels": [
+        "billing"
+       ],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 7: sourceKind is mail",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "jira",
+     "name": "Jira",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.jira\u0000APP-1",
+       "source": "bronos.jira",
+       "id": "APP-1",
+       "title": "Item APP-1",
+       "time": 1793706120000,
+       "place": {
+        "kind": "project",
+        "name": "APP",
+        "status": "In Progress"
+       },
+       "labels": [],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "JIRA",
+       "color": "blue",
+       "label": "Jira",
+       "kind": "issues",
+       "reason": "rule 8: sourceKind is issues",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "rest",
+     "name": "Rest",
+     "collapsed": true,
+     "badge": false,
+     "count": 1,
+     "unread": 0,
+     "rows": [
+      {
+       "key": "bronos.mail\u0000m2",
+       "source": "bronos.mail",
+       "id": "m2",
+       "title": "Item m2",
+       "time": 1793698920000,
+       "labels": [],
+       "read": true,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 3: read is true",
+       "jev": null,
+       "back": false
+      }
+     ]
+    }
+   ],
+   "sources": [
+    {
+     "pluginId": "bronos.chat",
+     "label": "Chat",
+     "badge": "CHAT",
+     "color": "green",
+     "kind": "chat",
+     "state": "ok",
+     "count": 3,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 3
+    },
+    {
+     "pluginId": "bronos.mail",
+     "label": "Mail",
+     "badge": "MAIL",
+     "color": "red",
+     "kind": "mail",
+     "state": "ok",
+     "count": 3,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 3
+    },
+    {
+     "pluginId": "bronos.jira",
+     "label": "Jira",
+     "badge": "JIRA",
+     "color": "blue",
+     "kind": "issues",
+     "state": "ok",
+     "count": 1,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 1
+    }
+   ],
+   "done": {
+    "count": 0,
+    "rows": []
+   },
+   "search": null,
+   "undo": null,
+   "agenda": "top",
+   "annotators": [
+    {
+     "pluginId": "bronos.fm",
+     "label": "Summary"
+    }
+   ],
+   "groupsOpen": {},
+   "limited": null
+  },
+  {
+   "type": "state",
+   "version": 2,
+   "now": 1793709780000,
+   "updatedAt": 1793709780000,
+   "groups": [
+    {
+     "id": "now",
+     "name": "Now",
+     "collapsed": false,
+     "badge": true,
+     "count": 3,
+     "unread": 3,
+     "rows": [
+      {
+       "key": "bronos.chat\u0000c3",
+       "source": "bronos.chat",
+       "id": "c3",
+       "title": "Fresh question",
+       "line": "Ann asks a fresh question.",
+       "lineBy": "bronos.fm",
+       "time": 1793709779000,
+       "labels": [],
+       "read": false,
+       "mentionsMe": true,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 4: sourceKind is chat and mentionsMe is true",
+       "jev": null,
+       "back": false
+      },
+      {
+       "key": "bronos.chat\u0000c2",
+       "source": "bronos.chat",
+       "id": "c2",
+       "title": "Item c2",
+       "time": 1793709600000,
+       "to": "direct",
+       "labels": [],
+       "read": false,
+       "mentionsMe": true,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 4: sourceKind is chat and mentionsMe is true",
+       "jev": null,
+       "back": false
+      },
+      {
+       "key": "bronos.mail\u0000m1",
+       "source": "bronos.mail",
+       "id": "m1",
+       "title": "Deploy window tonight",
+       "preview": "Can we move it?",
+       "line": "Ann asks to move the deploy window.",
+       "lineBy": "bronos.fm",
+       "time": 1793706120000,
+       "labels": [
+        "needs-reply"
+       ],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [
+        {
+         "id": "markRead",
+         "label": "Mark read"
+        }
+       ],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 2: labels has needs-reply",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "ops",
+     "name": "Ops",
+     "collapsed": false,
+     "badge": false,
+     "count": 0,
+     "unread": 0,
+     "rows": []
+    },
+    {
+     "id": "chat",
+     "name": "Chat",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.chat\u0000c1",
+       "source": "bronos.chat",
+       "id": "c1",
+       "title": "Item c1",
+       "time": 1793706120000,
+       "from": {
+        "name": "Ann Example"
+       },
+       "to": "group",
+       "place": {
+        "kind": "channel",
+        "name": "Ops"
+       },
+       "labels": [],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 6: sourceKind is chat",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "mail",
+     "name": "Mail",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.mail\u0000m3",
+       "source": "bronos.mail",
+       "id": "m3",
+       "title": "Item m3",
+       "time": 1793709420000,
+       "labels": [
+        "billing"
+       ],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 7: sourceKind is mail",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "jira",
+     "name": "Jira",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.jira\u0000APP-1",
+       "source": "bronos.jira",
+       "id": "APP-1",
+       "title": "Item APP-1",
+       "time": 1793706120000,
+       "place": {
+        "kind": "project",
+        "name": "APP",
+        "status": "In Progress"
+       },
+       "labels": [],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "JIRA",
+       "color": "blue",
+       "label": "Jira",
+       "kind": "issues",
+       "reason": "rule 8: sourceKind is issues",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "rest",
+     "name": "Rest",
+     "collapsed": true,
+     "badge": false,
+     "count": 1,
+     "unread": 0,
+     "rows": [
+      {
+       "key": "bronos.mail\u0000m2",
+       "source": "bronos.mail",
+       "id": "m2",
+       "title": "Item m2",
+       "time": 1793698920000,
+       "labels": [],
+       "read": true,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 3: read is true",
+       "jev": null,
+       "back": false
+      }
+     ]
+    }
+   ],
+   "sources": [
+    {
+     "pluginId": "bronos.chat",
+     "label": "Chat",
+     "badge": "CHAT",
+     "color": "green",
+     "kind": "chat",
+     "state": "ok",
+     "count": 3,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 3
+    },
+    {
+     "pluginId": "bronos.mail",
+     "label": "Mail",
+     "badge": "MAIL",
+     "color": "red",
+     "kind": "mail",
+     "state": "ok",
+     "count": 3,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 3
+    },
+    {
+     "pluginId": "bronos.jira",
+     "label": "Jira",
+     "badge": "JIRA",
+     "color": "blue",
+     "kind": "issues",
+     "state": "ok",
+     "count": 1,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 1
+    }
+   ],
+   "done": {
+    "count": 0,
+    "rows": []
+   },
+   "search": null,
+   "undo": null,
+   "agenda": "top",
+   "annotators": [
+    {
+     "pluginId": "bronos.fm",
+     "label": "Summary"
+    }
+   ],
+   "groupsOpen": {},
+   "limited": null
+  },
+  {
+   "type": "state",
+   "version": 2,
+   "now": 1793709780000,
+   "updatedAt": 1793709780000,
+   "groups": [
+    {
+     "id": "now",
+     "name": "Now",
+     "collapsed": false,
+     "badge": true,
+     "count": 3,
+     "unread": 3,
+     "rows": [
+      {
+       "key": "bronos.chat\u0000c3",
+       "source": "bronos.chat",
+       "id": "c3",
+       "title": "Fresh question",
+       "line": "Ann asks a fresh question.",
+       "lineBy": "bronos.fm",
+       "time": 1793709779000,
+       "labels": [],
+       "read": false,
+       "mentionsMe": true,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 4: sourceKind is chat and mentionsMe is true",
+       "jev": null,
+       "back": false
+      },
+      {
+       "key": "bronos.chat\u0000c2",
+       "source": "bronos.chat",
+       "id": "c2",
+       "title": "Item c2",
+       "time": 1793709600000,
+       "to": "direct",
+       "labels": [],
+       "read": false,
+       "mentionsMe": true,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 4: sourceKind is chat and mentionsMe is true",
+       "jev": null,
+       "back": false
+      },
+      {
+       "key": "bronos.mail\u0000m1",
+       "source": "bronos.mail",
+       "id": "m1",
+       "title": "Deploy window tonight",
+       "preview": "Can we move it?",
+       "line": "Ann asks to move the deploy window.",
+       "lineBy": "bronos.fm",
+       "time": 1793706120000,
+       "labels": [
+        "needs-reply"
+       ],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [
+        {
+         "id": "markRead",
+         "label": "Mark read"
+        }
+       ],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 2: labels has needs-reply",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "ops",
+     "name": "Ops",
+     "collapsed": false,
+     "badge": false,
+     "count": 0,
+     "unread": 0,
+     "rows": []
+    },
+    {
+     "id": "chat",
+     "name": "Chat",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.chat\u0000c1",
+       "source": "bronos.chat",
+       "id": "c1",
+       "title": "Item c1",
+       "time": 1793706120000,
+       "from": {
+        "name": "Ann Example"
+       },
+       "to": "group",
+       "place": {
+        "kind": "channel",
+        "name": "Ops"
+       },
+       "labels": [],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 6: sourceKind is chat",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "mail",
+     "name": "Mail",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.mail\u0000m3",
+       "source": "bronos.mail",
+       "id": "m3",
+       "title": "Item m3",
+       "time": 1793709420000,
+       "labels": [
+        "billing"
+       ],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 7: sourceKind is mail",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "jira",
+     "name": "Jira",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.jira\u0000APP-1",
+       "source": "bronos.jira",
+       "id": "APP-1",
+       "title": "Item APP-1",
+       "time": 1793706120000,
+       "place": {
+        "kind": "project",
+        "name": "APP",
+        "status": "In Progress"
+       },
+       "labels": [],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "JIRA",
+       "color": "blue",
+       "label": "Jira",
+       "kind": "issues",
+       "reason": "rule 8: sourceKind is issues",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "rest",
+     "name": "Rest",
+     "collapsed": true,
+     "badge": false,
+     "count": 1,
+     "unread": 0,
+     "rows": [
+      {
+       "key": "bronos.mail\u0000m2",
+       "source": "bronos.mail",
+       "id": "m2",
+       "title": "Item m2",
+       "time": 1793698920000,
+       "labels": [],
+       "read": true,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 3: read is true",
+       "jev": null,
+       "back": false
+      }
+     ]
+    }
+   ],
+   "sources": [
+    {
+     "pluginId": "bronos.chat",
+     "label": "Chat",
+     "badge": "CHAT",
+     "color": "green",
+     "kind": "chat",
+     "state": "ok",
+     "count": 3,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 3
+    },
+    {
+     "pluginId": "bronos.mail",
+     "label": "Mail",
+     "badge": "MAIL",
+     "color": "red",
+     "kind": "mail",
+     "state": "ok",
+     "count": 3,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 3
+    },
+    {
+     "pluginId": "bronos.jira",
+     "label": "Jira",
+     "badge": "JIRA",
+     "color": "blue",
+     "kind": "issues",
+     "state": "ok",
+     "count": 1,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 1
+    }
+   ],
+   "done": {
+    "count": 0,
+    "rows": []
+   },
+   "search": null,
+   "undo": null,
+   "agenda": "top",
+   "annotators": [
+    {
+     "pluginId": "bronos.fm",
+     "label": "Summary"
+    }
+   ],
+   "groupsOpen": {},
+   "limited": null
+  },
+  {
+   "type": "state",
+   "version": 2,
+   "now": 1793709780000,
+   "updatedAt": 1793709780000,
+   "groups": [
+    {
+     "id": "now",
+     "name": "Now",
+     "collapsed": false,
+     "badge": true,
+     "count": 3,
+     "unread": 3,
+     "rows": [
+      {
+       "key": "bronos.chat\u0000c3",
+       "source": "bronos.chat",
+       "id": "c3",
+       "title": "Fresh question",
+       "line": "Ann asks a fresh question.",
+       "lineBy": "bronos.fm",
+       "time": 1793709779000,
+       "labels": [],
+       "read": false,
+       "mentionsMe": true,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 4: sourceKind is chat and mentionsMe is true",
+       "jev": null,
+       "back": false
+      },
+      {
+       "key": "bronos.chat\u0000c2",
+       "source": "bronos.chat",
+       "id": "c2",
+       "title": "Item c2",
+       "time": 1793709600000,
+       "to": "direct",
+       "labels": [],
+       "read": false,
+       "mentionsMe": true,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 4: sourceKind is chat and mentionsMe is true",
+       "jev": null,
+       "back": false
+      },
+      {
+       "key": "bronos.mail\u0000m1",
+       "source": "bronos.mail",
+       "id": "m1",
+       "title": "Deploy window tonight",
+       "preview": "Can we move it?",
+       "line": "Ann asks to move the deploy window.",
+       "lineBy": "bronos.fm",
+       "time": 1793706120000,
+       "labels": [
+        "needs-reply"
+       ],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [
+        {
+         "id": "markRead",
+         "label": "Mark read"
+        }
+       ],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 2: labels has needs-reply",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "ops",
+     "name": "Ops",
+     "collapsed": false,
+     "badge": false,
+     "count": 0,
+     "unread": 0,
+     "rows": []
+    },
+    {
+     "id": "chat",
+     "name": "Chat",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.chat\u0000c1",
+       "source": "bronos.chat",
+       "id": "c1",
+       "title": "Item c1",
+       "time": 1793706120000,
+       "from": {
+        "name": "Ann Example"
+       },
+       "to": "group",
+       "place": {
+        "kind": "channel",
+        "name": "Ops"
+       },
+       "labels": [],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 6: sourceKind is chat",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "mail",
+     "name": "Mail",
+     "collapsed": false,
+     "badge": true,
+     "count": 0,
+     "unread": 0,
+     "rows": []
+    },
+    {
+     "id": "jira",
+     "name": "Jira",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.jira\u0000APP-1",
+       "source": "bronos.jira",
+       "id": "APP-1",
+       "title": "Item APP-1",
+       "time": 1793706120000,
+       "place": {
+        "kind": "project",
+        "name": "APP",
+        "status": "In Progress"
+       },
+       "labels": [],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "JIRA",
+       "color": "blue",
+       "label": "Jira",
+       "kind": "issues",
+       "reason": "rule 8: sourceKind is issues",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "rest",
+     "name": "Rest",
+     "collapsed": true,
+     "badge": false,
+     "count": 1,
+     "unread": 0,
+     "rows": [
+      {
+       "key": "bronos.mail\u0000m2",
+       "source": "bronos.mail",
+       "id": "m2",
+       "title": "Item m2",
+       "time": 1793698920000,
+       "labels": [],
+       "read": true,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 3: read is true",
+       "jev": null,
+       "back": false
+      }
+     ]
+    }
+   ],
+   "sources": [
+    {
+     "pluginId": "bronos.chat",
+     "label": "Chat",
+     "badge": "CHAT",
+     "color": "green",
+     "kind": "chat",
+     "state": "ok",
+     "count": 3,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 3
+    },
+    {
+     "pluginId": "bronos.mail",
+     "label": "Mail",
+     "badge": "MAIL",
+     "color": "red",
+     "kind": "mail",
+     "state": "ok",
+     "count": 3,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 2
+    },
+    {
+     "pluginId": "bronos.jira",
+     "label": "Jira",
+     "badge": "JIRA",
+     "color": "blue",
+     "kind": "issues",
+     "state": "ok",
+     "count": 1,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 1
+    }
+   ],
+   "done": {
+    "count": 1,
+    "rows": [
+     {
+      "key": "bronos.mail\u0000m3",
+      "source": "bronos.mail",
+      "id": "m3",
+      "title": "Item m3",
+      "at": 1793709780000,
+      "live": true,
+      "badge": "MAIL",
+      "color": "red",
+      "label": "Mail"
+     }
+    ]
+   },
+   "search": null,
+   "undo": {
+    "label": "Done: Item m3",
+    "until": 1793709786000
+   },
+   "agenda": "top",
+   "annotators": [
+    {
+     "pluginId": "bronos.fm",
+     "label": "Summary"
+    }
+   ],
+   "groupsOpen": {},
+   "limited": null
+  },
+  {
+   "type": "state",
+   "version": 2,
+   "now": 1793709780000,
+   "updatedAt": 1793709780000,
+   "groups": [
+    {
+     "id": "now",
+     "name": "Now",
+     "collapsed": false,
+     "badge": true,
+     "count": 3,
+     "unread": 3,
+     "rows": [
+      {
+       "key": "bronos.chat\u0000c3",
+       "source": "bronos.chat",
+       "id": "c3",
+       "title": "Fresh question",
+       "line": "Ann asks a fresh question.",
+       "lineBy": "bronos.fm",
+       "time": 1793709779000,
+       "labels": [],
+       "read": false,
+       "mentionsMe": true,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 4: sourceKind is chat and mentionsMe is true",
+       "jev": null,
+       "back": false
+      },
+      {
+       "key": "bronos.chat\u0000c2",
+       "source": "bronos.chat",
+       "id": "c2",
+       "title": "Item c2",
+       "time": 1793709600000,
+       "to": "direct",
+       "labels": [],
+       "read": false,
+       "mentionsMe": true,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 4: sourceKind is chat and mentionsMe is true",
+       "jev": null,
+       "back": false
+      },
+      {
+       "key": "bronos.mail\u0000m1",
+       "source": "bronos.mail",
+       "id": "m1",
+       "title": "Deploy window tonight",
+       "preview": "Can we move it?",
+       "line": "Ann asks to move the deploy window.",
+       "lineBy": "bronos.fm",
+       "time": 1793706120000,
+       "labels": [
+        "needs-reply"
+       ],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [
+        {
+         "id": "markRead",
+         "label": "Mark read"
+        }
+       ],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 2: labels has needs-reply",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "ops",
+     "name": "Ops",
+     "collapsed": false,
+     "badge": false,
+     "count": 0,
+     "unread": 0,
+     "rows": []
+    },
+    {
+     "id": "chat",
+     "name": "Chat",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.chat\u0000c1",
+       "source": "bronos.chat",
+       "id": "c1",
+       "title": "Item c1",
+       "time": 1793706120000,
+       "from": {
+        "name": "Ann Example"
+       },
+       "to": "group",
+       "place": {
+        "kind": "channel",
+        "name": "Ops"
+       },
+       "labels": [],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 6: sourceKind is chat",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "mail",
+     "name": "Mail",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.mail\u0000m3",
+       "source": "bronos.mail",
+       "id": "m3",
+       "title": "Item m3",
+       "time": 1793709420000,
+       "labels": [
+        "billing"
+       ],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 7: sourceKind is mail",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "jira",
+     "name": "Jira",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.jira\u0000APP-1",
+       "source": "bronos.jira",
+       "id": "APP-1",
+       "title": "Item APP-1",
+       "time": 1793706120000,
+       "place": {
+        "kind": "project",
+        "name": "APP",
+        "status": "In Progress"
+       },
+       "labels": [],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "JIRA",
+       "color": "blue",
+       "label": "Jira",
+       "kind": "issues",
+       "reason": "rule 8: sourceKind is issues",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "rest",
+     "name": "Rest",
+     "collapsed": true,
+     "badge": false,
+     "count": 1,
+     "unread": 0,
+     "rows": [
+      {
+       "key": "bronos.mail\u0000m2",
+       "source": "bronos.mail",
+       "id": "m2",
+       "title": "Item m2",
+       "time": 1793698920000,
+       "labels": [],
+       "read": true,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 3: read is true",
+       "jev": null,
+       "back": false
+      }
+     ]
+    }
+   ],
+   "sources": [
+    {
+     "pluginId": "bronos.chat",
+     "label": "Chat",
+     "badge": "CHAT",
+     "color": "green",
+     "kind": "chat",
+     "state": "ok",
+     "count": 3,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 3
+    },
+    {
+     "pluginId": "bronos.mail",
+     "label": "Mail",
+     "badge": "MAIL",
+     "color": "red",
+     "kind": "mail",
+     "state": "ok",
+     "count": 3,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 3
+    },
+    {
+     "pluginId": "bronos.jira",
+     "label": "Jira",
+     "badge": "JIRA",
+     "color": "blue",
+     "kind": "issues",
+     "state": "ok",
+     "count": 1,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 1
+    }
+   ],
+   "done": {
+    "count": 0,
+    "rows": []
+   },
+   "search": null,
+   "undo": null,
+   "agenda": "top",
+   "annotators": [
+    {
+     "pluginId": "bronos.fm",
+     "label": "Summary"
+    }
+   ],
+   "groupsOpen": {},
+   "limited": null
+  },
+  {
+   "type": "state",
+   "version": 2,
+   "now": 1793709780000,
+   "updatedAt": 1793709780000,
+   "groups": [
+    {
+     "id": "now",
+     "name": "Now",
+     "collapsed": false,
+     "badge": true,
+     "count": 3,
+     "unread": 3,
+     "rows": [
+      {
+       "key": "bronos.chat\u0000c3",
+       "source": "bronos.chat",
+       "id": "c3",
+       "title": "Fresh question",
+       "line": "Ann asks a fresh question.",
+       "lineBy": "bronos.fm",
+       "time": 1793709779000,
+       "labels": [],
+       "read": false,
+       "mentionsMe": true,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 4: sourceKind is chat and mentionsMe is true",
+       "jev": null,
+       "back": false
+      },
+      {
+       "key": "bronos.chat\u0000c2",
+       "source": "bronos.chat",
+       "id": "c2",
+       "title": "Item c2",
+       "time": 1793709600000,
+       "to": "direct",
+       "labels": [],
+       "read": false,
+       "mentionsMe": true,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 4: sourceKind is chat and mentionsMe is true",
+       "jev": null,
+       "back": false
+      },
+      {
+       "key": "bronos.mail\u0000m1",
+       "source": "bronos.mail",
+       "id": "m1",
+       "title": "Deploy window tonight",
+       "preview": "Can we move it?",
+       "line": "Ann asks to move the deploy window.",
+       "lineBy": "bronos.fm",
+       "time": 1793706120000,
+       "labels": [
+        "needs-reply"
+       ],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [
+        {
+         "id": "markRead",
+         "label": "Mark read"
+        }
+       ],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 2: labels has needs-reply",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "ops",
+     "name": "Ops",
+     "collapsed": false,
+     "badge": false,
+     "count": 0,
+     "unread": 0,
+     "rows": []
+    },
+    {
+     "id": "chat",
+     "name": "Chat",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.chat\u0000c1",
+       "source": "bronos.chat",
+       "id": "c1",
+       "title": "Item c1",
+       "time": 1793706120000,
+       "from": {
+        "name": "Ann Example"
+       },
+       "to": "group",
+       "place": {
+        "kind": "channel",
+        "name": "Ops"
+       },
+       "labels": [],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 6: sourceKind is chat",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "mail",
+     "name": "Mail",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.mail\u0000m3",
+       "source": "bronos.mail",
+       "id": "m3",
+       "title": "Item m3",
+       "time": 1793709420000,
+       "labels": [
+        "billing"
+       ],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 7: sourceKind is mail",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "jira",
+     "name": "Jira",
+     "collapsed": false,
+     "badge": true,
+     "count": 0,
+     "unread": 0,
+     "rows": []
+    },
+    {
+     "id": "rest",
+     "name": "Rest",
+     "collapsed": true,
+     "badge": false,
+     "count": 1,
+     "unread": 0,
+     "rows": [
+      {
+       "key": "bronos.mail\u0000m2",
+       "source": "bronos.mail",
+       "id": "m2",
+       "title": "Item m2",
+       "time": 1793698920000,
+       "labels": [],
+       "read": true,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 3: read is true",
+       "jev": null,
+       "back": false
+      }
+     ]
+    }
+   ],
+   "sources": [
+    {
+     "pluginId": "bronos.chat",
+     "label": "Chat",
+     "badge": "CHAT",
+     "color": "green",
+     "kind": "chat",
+     "state": "ok",
+     "count": 3,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 3
+    },
+    {
+     "pluginId": "bronos.mail",
+     "label": "Mail",
+     "badge": "MAIL",
+     "color": "red",
+     "kind": "mail",
+     "state": "ok",
+     "count": 3,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 3
+    },
+    {
+     "pluginId": "bronos.jira",
+     "label": "Jira",
+     "badge": "JIRA",
+     "color": "blue",
+     "kind": "issues",
+     "state": "ok",
+     "count": 1,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 0
+    }
+   ],
+   "done": {
+    "count": 0,
+    "rows": []
+   },
+   "search": null,
+   "undo": {
+    "label": "Snoozed: Item APP-1",
+    "until": 1793709786000
+   },
+   "agenda": "top",
+   "annotators": [
+    {
+     "pluginId": "bronos.fm",
+     "label": "Summary"
+    }
+   ],
+   "groupsOpen": {},
+   "limited": null
+  },
+  {
+   "type": "state",
+   "version": 2,
+   "now": 1793709780000,
+   "updatedAt": 1793709780000,
+   "groups": [
+    {
+     "id": "now",
+     "name": "Now",
+     "collapsed": false,
+     "badge": true,
+     "count": 3,
+     "unread": 3,
+     "rows": [
+      {
+       "key": "bronos.chat\u0000c3",
+       "source": "bronos.chat",
+       "id": "c3",
+       "title": "Fresh question",
+       "line": "Ann asks a fresh question.",
+       "lineBy": "bronos.fm",
+       "time": 1793709779000,
+       "labels": [],
+       "read": false,
+       "mentionsMe": true,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 4: sourceKind is chat and mentionsMe is true",
+       "jev": null,
+       "back": false
+      },
+      {
+       "key": "bronos.chat\u0000c2",
+       "source": "bronos.chat",
+       "id": "c2",
+       "title": "Item c2",
+       "time": 1793709600000,
+       "to": "direct",
+       "labels": [],
+       "read": false,
+       "mentionsMe": true,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 4: sourceKind is chat and mentionsMe is true",
+       "jev": null,
+       "back": false
+      },
+      {
+       "key": "bronos.mail\u0000m1",
+       "source": "bronos.mail",
+       "id": "m1",
+       "title": "Deploy window tonight",
+       "preview": "Can we move it?",
+       "line": "Ann asks to move the deploy window.",
+       "lineBy": "bronos.fm",
+       "time": 1793706120000,
+       "labels": [
+        "needs-reply"
+       ],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [
+        {
+         "id": "markRead",
+         "label": "Mark read"
+        }
+       ],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 2: labels has needs-reply",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "ops",
+     "name": "Ops",
+     "collapsed": false,
+     "badge": false,
+     "count": 0,
+     "unread": 0,
+     "rows": []
+    },
+    {
+     "id": "chat",
+     "name": "Chat",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.chat\u0000c1",
+       "source": "bronos.chat",
+       "id": "c1",
+       "title": "Item c1",
+       "time": 1793706120000,
+       "from": {
+        "name": "Ann Example"
+       },
+       "to": "group",
+       "place": {
+        "kind": "channel",
+        "name": "Ops"
+       },
+       "labels": [],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 6: sourceKind is chat",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "mail",
+     "name": "Mail",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.mail\u0000m3",
+       "source": "bronos.mail",
+       "id": "m3",
+       "title": "Item m3",
+       "time": 1793709420000,
+       "labels": [
+        "billing"
+       ],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 7: sourceKind is mail",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "jira",
+     "name": "Jira",
+     "collapsed": false,
+     "badge": true,
+     "count": 0,
+     "unread": 0,
+     "rows": []
+    },
+    {
+     "id": "rest",
+     "name": "Rest",
+     "collapsed": true,
+     "badge": false,
+     "count": 1,
+     "unread": 0,
+     "rows": [
+      {
+       "key": "bronos.mail\u0000m2",
+       "source": "bronos.mail",
+       "id": "m2",
+       "title": "Item m2",
+       "time": 1793698920000,
+       "labels": [],
+       "read": true,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 3: read is true",
+       "jev": null,
+       "back": false
+      }
+     ]
+    }
+   ],
+   "sources": [
+    {
+     "pluginId": "bronos.chat",
+     "label": "Chat",
+     "badge": "CHAT",
+     "color": "green",
+     "kind": "chat",
+     "state": "ok",
+     "count": 3,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 3
+    },
+    {
+     "pluginId": "bronos.mail",
+     "label": "Mail",
+     "badge": "MAIL",
+     "color": "red",
+     "kind": "mail",
+     "state": "ok",
+     "count": 3,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 3
+    },
+    {
+     "pluginId": "bronos.jira",
+     "label": "Jira",
+     "badge": "JIRA",
+     "color": "blue",
+     "kind": "issues",
+     "state": "ok",
+     "count": 1,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 0
+    }
+   ],
+   "done": {
+    "count": 0,
+    "rows": []
+   },
+   "search": {
+    "query": "deploy",
+    "count": 1,
+    "groups": [
+     {
+      "id": "now",
+      "name": "Now",
+      "rows": [
+       {
+        "key": "bronos.mail\u0000m1",
+        "source": "bronos.mail",
+        "id": "m1",
+        "title": "Deploy window tonight",
+        "preview": "Can we move it?",
+        "line": "Ann asks to move the deploy window.",
+        "lineBy": "bronos.fm",
+        "time": 1793706120000,
+        "labels": [
+         "needs-reply"
+        ],
+        "read": false,
+        "mentionsMe": false,
+        "actions": [
+         {
+          "id": "markRead",
+          "label": "Mark read"
+         }
+        ],
+        "canOpen": true,
+        "badge": "MAIL",
+        "color": "red",
+        "label": "Mail",
+        "kind": "mail",
+        "reason": "rule 2: labels has needs-reply",
+        "jev": null,
+        "done": false,
+        "snoozed": false
+       }
+      ]
+     }
+    ],
+    "done": []
+   },
+   "undo": {
+    "label": "Snoozed: Item APP-1",
+    "until": 1793709786000
+   },
+   "agenda": "top",
+   "annotators": [
+    {
+     "pluginId": "bronos.fm",
+     "label": "Summary"
+    }
+   ],
+   "groupsOpen": {},
+   "limited": null
+  },
+  {
+   "type": "state",
+   "version": 2,
+   "now": 1793709780000,
+   "updatedAt": 1793709780000,
+   "groups": [
+    {
+     "id": "now",
+     "name": "Now",
+     "collapsed": false,
+     "badge": true,
+     "count": 3,
+     "unread": 3,
+     "rows": [
+      {
+       "key": "bronos.chat\u0000c3",
+       "source": "bronos.chat",
+       "id": "c3",
+       "title": "Fresh question",
+       "line": "Ann asks a fresh question.",
+       "lineBy": "bronos.fm",
+       "time": 1793709779000,
+       "labels": [],
+       "read": false,
+       "mentionsMe": true,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 4: sourceKind is chat and mentionsMe is true",
+       "jev": null,
+       "back": false
+      },
+      {
+       "key": "bronos.chat\u0000c2",
+       "source": "bronos.chat",
+       "id": "c2",
+       "title": "Item c2",
+       "time": 1793709600000,
+       "to": "direct",
+       "labels": [],
+       "read": false,
+       "mentionsMe": true,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 4: sourceKind is chat and mentionsMe is true",
+       "jev": null,
+       "back": false
+      },
+      {
+       "key": "bronos.mail\u0000m1",
+       "source": "bronos.mail",
+       "id": "m1",
+       "title": "Deploy window tonight",
+       "preview": "Can we move it?",
+       "line": "Ann asks to move the deploy window.",
+       "lineBy": "bronos.fm",
+       "time": 1793706120000,
+       "labels": [
+        "needs-reply"
+       ],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [
+        {
+         "id": "markRead",
+         "label": "Mark read"
+        }
+       ],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 2: labels has needs-reply",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "ops",
+     "name": "Ops",
+     "collapsed": false,
+     "badge": false,
+     "count": 0,
+     "unread": 0,
+     "rows": []
+    },
+    {
+     "id": "chat",
+     "name": "Chat",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.chat\u0000c1",
+       "source": "bronos.chat",
+       "id": "c1",
+       "title": "Item c1",
+       "time": 1793706120000,
+       "from": {
+        "name": "Ann Example"
+       },
+       "to": "group",
+       "place": {
+        "kind": "channel",
+        "name": "Ops"
+       },
+       "labels": [],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 6: sourceKind is chat",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "mail",
+     "name": "Mail",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.mail\u0000m3",
+       "source": "bronos.mail",
+       "id": "m3",
+       "title": "Item m3",
+       "time": 1793709420000,
+       "labels": [
+        "billing"
+       ],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 7: sourceKind is mail",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "jira",
+     "name": "Jira",
+     "collapsed": false,
+     "badge": true,
+     "count": 0,
+     "unread": 0,
+     "rows": []
+    },
+    {
+     "id": "rest",
+     "name": "Rest",
+     "collapsed": true,
+     "badge": false,
+     "count": 1,
+     "unread": 0,
+     "rows": [
+      {
+       "key": "bronos.mail\u0000m2",
+       "source": "bronos.mail",
+       "id": "m2",
+       "title": "Item m2",
+       "time": 1793698920000,
+       "labels": [],
+       "read": true,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 3: read is true",
+       "jev": null,
+       "back": false
+      }
+     ]
+    }
+   ],
+   "sources": [
+    {
+     "pluginId": "bronos.chat",
+     "label": "Chat",
+     "badge": "CHAT",
+     "color": "green",
+     "kind": "chat",
+     "state": "ok",
+     "count": 3,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 3
+    },
+    {
+     "pluginId": "bronos.mail",
+     "label": "Mail",
+     "badge": "MAIL",
+     "color": "red",
+     "kind": "mail",
+     "state": "ok",
+     "count": 3,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 3
+    },
+    {
+     "pluginId": "bronos.jira",
+     "label": "Jira",
+     "badge": "JIRA",
+     "color": "blue",
+     "kind": "issues",
+     "state": "ok",
+     "count": 1,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 0
+    }
+   ],
+   "done": {
+    "count": 0,
+    "rows": []
+   },
+   "search": null,
+   "undo": {
+    "label": "Snoozed: Item APP-1",
+    "until": 1793709786000
+   },
+   "agenda": "top",
+   "annotators": [
+    {
+     "pluginId": "bronos.fm",
+     "label": "Summary"
+    }
+   ],
+   "groupsOpen": {},
+   "limited": null
+  },
+  {
+   "type": "notice",
+   "text": "Mark read failed: Gmail said no"
+  },
+  {
+   "type": "state",
+   "version": 2,
+   "now": 1793709780000,
+   "updatedAt": 1793709780000,
+   "groups": [
+    {
+     "id": "now",
+     "name": "Now",
+     "collapsed": false,
+     "badge": true,
+     "count": 3,
+     "unread": 3,
+     "rows": [
+      {
+       "key": "bronos.chat\u0000c3",
+       "source": "bronos.chat",
+       "id": "c3",
+       "title": "Fresh question",
+       "line": "Ann asks a fresh question.",
+       "lineBy": "bronos.fm",
+       "time": 1793709779000,
+       "labels": [],
+       "read": false,
+       "mentionsMe": true,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 4: sourceKind is chat and mentionsMe is true",
+       "jev": null,
+       "back": false
+      },
+      {
+       "key": "bronos.chat\u0000c2",
+       "source": "bronos.chat",
+       "id": "c2",
+       "title": "Item c2",
+       "time": 1793709600000,
+       "to": "direct",
+       "labels": [],
+       "read": false,
+       "mentionsMe": true,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 4: sourceKind is chat and mentionsMe is true",
+       "jev": null,
+       "back": false
+      },
+      {
+       "key": "bronos.mail\u0000m1",
+       "source": "bronos.mail",
+       "id": "m1",
+       "title": "Deploy window tonight",
+       "preview": "Can we move it?",
+       "line": "Ann asks to move the deploy window.",
+       "lineBy": "bronos.fm",
+       "time": 1793706120000,
+       "labels": [
+        "needs-reply"
+       ],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [
+        {
+         "id": "markRead",
+         "label": "Mark read"
+        }
+       ],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 2: labels has needs-reply",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "ops",
+     "name": "Ops",
+     "collapsed": false,
+     "badge": false,
+     "count": 0,
+     "unread": 0,
+     "rows": []
+    },
+    {
+     "id": "chat",
+     "name": "Chat",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.chat\u0000c1",
+       "source": "bronos.chat",
+       "id": "c1",
+       "title": "Item c1",
+       "time": 1793706120000,
+       "from": {
+        "name": "Ann Example"
+       },
+       "to": "group",
+       "place": {
+        "kind": "channel",
+        "name": "Ops"
+       },
+       "labels": [],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 6: sourceKind is chat",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "mail",
+     "name": "Mail",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.mail\u0000m3",
+       "source": "bronos.mail",
+       "id": "m3",
+       "title": "Item m3",
+       "time": 1793709420000,
+       "labels": [
+        "billing"
+       ],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 7: sourceKind is mail",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "jira",
+     "name": "Jira",
+     "collapsed": false,
+     "badge": true,
+     "count": 0,
+     "unread": 0,
+     "rows": []
+    },
+    {
+     "id": "rest",
+     "name": "Rest",
+     "collapsed": true,
+     "badge": false,
+     "count": 0,
+     "unread": 0,
+     "rows": []
+    }
+   ],
+   "sources": [
+    {
+     "pluginId": "bronos.chat",
+     "label": "Chat",
+     "badge": "CHAT",
+     "color": "green",
+     "kind": "chat",
+     "state": "ok",
+     "count": 3,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 3
+    },
+    {
+     "pluginId": "bronos.mail",
+     "label": "Mail",
+     "badge": "MAIL",
+     "color": "red",
+     "kind": "mail",
+     "state": "ok",
+     "count": 2,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 2
+    },
+    {
+     "pluginId": "bronos.jira",
+     "label": "Jira",
+     "badge": "JIRA",
+     "color": "blue",
+     "kind": "issues",
+     "state": "ok",
+     "count": 1,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 0
+    }
+   ],
+   "done": {
+    "count": 0,
+    "rows": []
+   },
+   "search": null,
+   "undo": {
+    "label": "Snoozed: Item APP-1",
+    "until": 1793709786000
+   },
+   "agenda": "top",
+   "annotators": [
+    {
+     "pluginId": "bronos.fm",
+     "label": "Summary"
+    }
+   ],
+   "groupsOpen": {
+    "rest": true
+   },
+   "limited": null
+  },
+  {
+   "type": "state",
+   "version": 2,
+   "now": 1793716920000,
+   "updatedAt": 1793709780000,
+   "groups": [
+    {
+     "id": "now",
+     "name": "Now",
+     "collapsed": false,
+     "badge": true,
+     "count": 3,
+     "unread": 3,
+     "rows": [
+      {
+       "key": "bronos.chat\u0000c3",
+       "source": "bronos.chat",
+       "id": "c3",
+       "title": "Fresh question",
+       "line": "Ann asks a fresh question.",
+       "lineBy": "bronos.fm",
+       "time": 1793709779000,
+       "labels": [],
+       "read": false,
+       "mentionsMe": true,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 4: sourceKind is chat and mentionsMe is true",
+       "jev": null,
+       "back": false
+      },
+      {
+       "key": "bronos.chat\u0000c2",
+       "source": "bronos.chat",
+       "id": "c2",
+       "title": "Item c2",
+       "time": 1793709600000,
+       "to": "direct",
+       "labels": [],
+       "read": false,
+       "mentionsMe": true,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 4: sourceKind is chat and mentionsMe is true",
+       "jev": null,
+       "back": false
+      },
+      {
+       "key": "bronos.mail\u0000m1",
+       "source": "bronos.mail",
+       "id": "m1",
+       "title": "Deploy window tonight",
+       "preview": "Can we move it?",
+       "line": "Ann asks to move the deploy window.",
+       "lineBy": "bronos.fm",
+       "time": 1793706120000,
+       "labels": [
+        "needs-reply"
+       ],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [
+        {
+         "id": "markRead",
+         "label": "Mark read"
+        }
+       ],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 2: labels has needs-reply",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "ops",
+     "name": "Ops",
+     "collapsed": false,
+     "badge": false,
+     "count": 0,
+     "unread": 0,
+     "rows": []
+    },
+    {
+     "id": "chat",
+     "name": "Chat",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.chat\u0000c1",
+       "source": "bronos.chat",
+       "id": "c1",
+       "title": "Item c1",
+       "time": 1793706120000,
+       "from": {
+        "name": "Ann Example"
+       },
+       "to": "group",
+       "place": {
+        "kind": "channel",
+        "name": "Ops"
+       },
+       "labels": [],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "CHAT",
+       "color": "green",
+       "label": "Chat",
+       "kind": "chat",
+       "reason": "rule 6: sourceKind is chat",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "mail",
+     "name": "Mail",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.mail\u0000m3",
+       "source": "bronos.mail",
+       "id": "m3",
+       "title": "Item m3",
+       "time": 1793709420000,
+       "labels": [
+        "billing"
+       ],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "MAIL",
+       "color": "red",
+       "label": "Mail",
+       "kind": "mail",
+       "reason": "rule 7: sourceKind is mail",
+       "jev": null,
+       "back": false
+      }
+     ]
+    },
+    {
+     "id": "jira",
+     "name": "Jira",
+     "collapsed": false,
+     "badge": true,
+     "count": 1,
+     "unread": 1,
+     "rows": [
+      {
+       "key": "bronos.jira\u0000APP-1",
+       "source": "bronos.jira",
+       "id": "APP-1",
+       "title": "Item APP-1",
+       "time": 1793706120000,
+       "place": {
+        "kind": "project",
+        "name": "APP",
+        "status": "In Progress"
+       },
+       "labels": [],
+       "read": false,
+       "mentionsMe": false,
+       "actions": [],
+       "canOpen": true,
+       "badge": "JIRA",
+       "color": "blue",
+       "label": "Jira",
+       "kind": "issues",
+       "reason": "rule 8: sourceKind is issues",
+       "jev": null,
+       "back": true
+      }
+     ]
+    },
+    {
+     "id": "rest",
+     "name": "Rest",
+     "collapsed": true,
+     "badge": false,
+     "count": 0,
+     "unread": 0,
+     "rows": []
+    }
+   ],
+   "sources": [
+    {
+     "pluginId": "bronos.chat",
+     "label": "Chat",
+     "badge": "CHAT",
+     "color": "green",
+     "kind": "chat",
+     "state": "ok",
+     "count": 3,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 3
+    },
+    {
+     "pluginId": "bronos.mail",
+     "label": "Mail",
+     "badge": "MAIL",
+     "color": "red",
+     "kind": "mail",
+     "state": "ok",
+     "count": 2,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 2
+    },
+    {
+     "pluginId": "bronos.jira",
+     "label": "Jira",
+     "badge": "JIRA",
+     "color": "blue",
+     "kind": "issues",
+     "state": "ok",
+     "count": 1,
+     "message": null,
+     "error": null,
+     "stale": false,
+     "asOf": 1793709720000,
+     "loaded": true,
+     "refused": 0,
+     "overCap": 0,
+     "shown": 1
+    }
+   ],
+   "done": {
+    "count": 0,
+    "rows": []
+   },
+   "search": null,
+   "undo": null,
+   "agenda": "top",
+   "annotators": [
+    {
+     "pluginId": "bronos.fm",
+     "label": "Summary"
+    }
+   ],
+   "groupsOpen": {
+    "rest": true
+   },
+   "limited": null
+  }
+ ],
+ "badges": [
+  5,
+  6,
+  5,
+  6,
+  5,
+  6
+ ],
+ "headers": [
+  {
+   "meta": "updated 07:42",
+   "actions": [
+    {
+     "id": "refresh",
+     "icon": "refresh",
+     "title": "Reload from the sources"
+    }
+   ]
+  },
+  {
+   "meta": "updated 07:43",
+   "actions": [
+    {
+     "id": "refresh",
+     "icon": "refresh",
+     "title": "Reload from the sources"
+    }
+   ]
+  }
+ ],
+ "emitted": [
+  {
+   "name": "inbox",
+   "event": "new",
+   "data": {
+    "key": "bronos.chat:c3:c3-r1",
+    "source": "bronos.chat",
+    "sourceLabel": "Chat",
+    "kind": "chat",
+    "group": "now",
+    "groupName": "Now",
+    "title": "Fresh question",
+    "from": null,
+    "line": "Ann asks a fresh question.",
+    "time": 1793709779000,
+    "mentionsMe": true
+   }
+  }
+ ],
+ "notes": []
+}
