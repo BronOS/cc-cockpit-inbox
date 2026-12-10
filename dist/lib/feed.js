@@ -319,4 +319,184 @@ function clearedOf(raw) {
   return { keys, refused, overCap }
 }
 
-module.exports = { CAPS, ANN_CAPS, describeOf, itemOf, syncOf, goneOf, actReplyOf, featuresOf, labelsOf, annotatorDescOf, annotationOf, annotationsOf, clearedOf }
+// ---- the placement contract (design-v2 "The placement contract", `inbox-placement` v1) -----------
+// One provider (the project's pick, never every provider: `use`, not `useAll`) places items in its own
+// groups with a summary, a reason and notes. Everything it sends is another plugin's text: checked here as
+// annotations are, cut, invisible and bidi characters stripped, unknown fields dropped, never thrown on.
+
+const PLACE_CAPS = Object.freeze({ groups: 20, groupName: 40, placements: 5000, summary: 200, why: 160, due: 80, notes: 3, note: 40, rowActions: 2, wrongChoices: 6, actionLabel: 40, status: 60, label: 24, today: 1000000, cleared: 500, wrongNote: 500 })
+// A provider's group id (lowercase, so Inbox's reserved `_unjudged` can never be one of them).
+const PLACE_GROUP_ID = /^[a-z][a-z0-9-]{0,31}$/
+const CHOICE_ID = /^[a-z][A-Za-z0-9:-]{0,39}$/
+const PLACE_STATES = new Set(['judged', 'stale', 'pending'])
+const ROW_ACTION_IDS = new Set(['wrong', 'undo'])
+// Entries looked at in a provider's short lists (notes, row actions, choices, groups): junk past these is not parsed.
+const SHORT_SCAN = 50
+
+/** Provider text: one line, zero-width and bidi controls stripped, cut to `max`; null when empty or not a string. */
+function clean(v, max) {
+  return line(typeof v === 'string' ? v.replace(INVISIBLE_ALL, '') : v, max)
+}
+
+/** `[{ id, label }]` with ids passing `ok(id)`, unique, labels cleaned, at most `max`. */
+function choicesOf(raw, ok, max) {
+  if (!Array.isArray(raw)) return []
+  const seen = new Set()
+  const out = []
+  for (const c of raw.slice(0, SHORT_SCAN)) {
+    if (out.length >= max) break
+    if (!isObj(c)) continue
+    const id = own(c, 'id')
+    const label = clean(own(c, 'label'), PLACE_CAPS.actionLabel)
+    if (typeof id !== 'string' || !ok(id) || !label || seen.has(id)) continue
+    seen.add(id)
+    out.push({ id, label })
+  }
+  return out
+}
+
+/** `describe()` of the placement provider: `{ label, features }`, a label built from the plugin id when it sends none. */
+function placementDescOf(raw, pluginId) {
+  const fallback = text(String(pluginId).split('.').pop() || 'Placement', PLACE_CAPS.label) || 'Placement'
+  const label = isObj(raw) ? clean(own(raw, 'label'), PLACE_CAPS.label) : null
+  return { label: label || fallback, features: [...featuresOf(isObj(raw) ? own(raw, 'features') : null)] }
+}
+
+/** A `status` event's data or a sync's `status`: `{ text }`, '' when there is none. */
+function placementStatusOf(raw) {
+  return { text: (isObj(raw) && clean(own(raw, 'text'), PLACE_CAPS.status)) || '' }
+}
+
+/**
+ * A sync's groups: `{ groups, refused, overCap }`, at most 20, ids unique, a name required. `special` is kept on
+ * the first group that claims it only; `badge` only as `true`; `today` only as an integer from 0.
+ */
+function placementGroupsOf(raw) {
+  const out = []
+  let refused = 0
+  let overCap = 0
+  if (!Array.isArray(raw)) return { groups: out, refused: 1, overCap }
+  const seen = new Set()
+  let special = false
+  const scan = Math.min(raw.length, SHORT_SCAN)
+  refused += raw.length - scan
+  for (let i = 0; i < scan; i++) {
+    const g = raw[i]
+    const id = isObj(g) ? own(g, 'id') : null
+    const name = isObj(g) ? clean(own(g, 'name'), PLACE_CAPS.groupName) : null
+    if (typeof id !== 'string' || !PLACE_GROUP_ID.test(id) || !name || seen.has(id)) {
+      refused++
+      continue
+    }
+    if (out.length >= PLACE_CAPS.groups) {
+      overCap++
+      continue
+    }
+    seen.add(id)
+    const group = { id, name }
+    if (own(g, 'special') === true && !special) {
+      special = true
+      group.special = true
+    }
+    if (own(g, 'badge') === true) group.badge = true
+    const today = own(g, 'today')
+    if (Number.isInteger(today) && today >= 0) group.today = Math.min(today, PLACE_CAPS.today)
+    out.push(group)
+  }
+  return { groups: out, refused, overCap }
+}
+
+/**
+ * One Placement: `{ placement, refused }`. The key, `rev` and `state` are required (refused whole when bad); `group`
+ * is kept only as a well-formed id (whether the latest sync has it is the host's check, at build time); `score` only
+ * as an integer 0-100; texts cleaned and cut; notes, row actions and choices capped. Never throws.
+ */
+function placementOf(raw) {
+  const bad = { placement: null, refused: 1 }
+  if (!isObj(raw)) return bad
+  const source = idText(own(raw, 'source'), CAPS.id)
+  const id = idText(own(raw, 'id'), CAPS.id)
+  const rev = line(own(raw, 'rev'), CAPS.rev)
+  const state = own(raw, 'state')
+  if (!source || !id || !rev || !PLACE_STATES.has(state)) return bad
+  const out = { source, id, rev, state }
+  const group = own(raw, 'group')
+  if (typeof group === 'string' && PLACE_GROUP_ID.test(group)) out.group = group
+  const score = own(raw, 'score')
+  if (Number.isInteger(score) && score >= 0 && score <= 100) out.score = score
+  for (const [k, max] of [['summary', PLACE_CAPS.summary], ['why', PLACE_CAPS.why], ['due', PLACE_CAPS.due]]) {
+    const v = clean(own(raw, k), max)
+    if (v) out[k] = v
+  }
+  const notes = own(raw, 'notes')
+  if (Array.isArray(notes)) {
+    const kept = []
+    for (const n of notes.slice(0, SHORT_SCAN)) {
+      const v = clean(n, PLACE_CAPS.note)
+      if (v && !kept.includes(v)) kept.push(v)
+      if (kept.length >= PLACE_CAPS.notes) break
+    }
+    if (kept.length) out.notes = kept
+  }
+  const actions = choicesOf(own(raw, 'rowActions'), (x) => ROW_ACTION_IDS.has(x), PLACE_CAPS.rowActions)
+  if (actions.length) out.rowActions = actions
+  const choices = choicesOf(own(raw, 'wrongChoices'), (x) => CHOICE_ID.test(x), PLACE_CAPS.wrongChoices)
+  if (choices.length) out.wrongChoices = choices
+  return { placement: out, refused: 0 }
+}
+
+/**
+ * A `snapshot()` answer or a `sync` event: `{ sync: { groups, placements, status } | null, refused, overCap }`. Null
+ * when it is not `{ groups: [], placements: [] }`: the caller keeps what it held (a valid sync with no groups is a
+ * real answer and applies). A duplicate key: the first wins; past 5,000 the rest count in `overCap`; the scan stops
+ * at twice that.
+ */
+function placementSyncOf(raw) {
+  if (!isObj(raw) || !Array.isArray(own(raw, 'groups')) || !Array.isArray(own(raw, 'placements'))) return { sync: null, refused: 1, overCap: 0 }
+  const g = placementGroupsOf(own(raw, 'groups'))
+  const list = own(raw, 'placements')
+  const seen = new Set()
+  const placements = []
+  let refused = g.refused
+  let overCap = g.overCap
+  const scan = Math.min(list.length, PLACE_CAPS.placements * 2)
+  overCap += list.length - scan
+  for (let i = 0; i < scan; i++) {
+    const { placement } = placementOf(list[i])
+    const key = placement ? keyOf(placement.source, placement.id) : null
+    if (!placement || seen.has(key)) {
+      refused++
+      continue
+    }
+    seen.add(key)
+    if (placements.length < PLACE_CAPS.placements) placements.push(placement)
+    else overCap++
+  }
+  return { sync: { groups: g.groups, placements, status: placementStatusOf(own(raw, 'status')) }, refused, overCap }
+}
+
+module.exports = {
+  CAPS,
+  ANN_CAPS,
+  PLACE_CAPS,
+  PLACE_GROUP_ID,
+  CHOICE_ID,
+  INVISIBLE_ALL,
+  describeOf,
+  itemOf,
+  syncOf,
+  goneOf,
+  actReplyOf,
+  featuresOf,
+  labelsOf,
+  annotatorDescOf,
+  annotationOf,
+  annotationsOf,
+  clearedOf,
+  clean,
+  placementDescOf,
+  placementStatusOf,
+  placementGroupsOf,
+  placementOf,
+  placementSyncOf,
+}
