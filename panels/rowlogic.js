@@ -139,10 +139,13 @@ function chatHead(r, message) {
  * `actions` are the source's (the host left `open` out: it is the row click), then Done and Snooze,
  * which are Inbox's own (`own: true`); a done or snoozed search hit has neither.
  */
-function rowModel(r, now, labels = new Map()) {
+function rowModel(r, now, labels = new Map(), placementLabel = '') {
   const chat = r.kind === 'chat'
-  const line = firstLine(r.line)
-  const by = str(r.lineBy)
+  // A placement provider's summary (the owner's state only) is the row's main text in place of an annotator's line
+  // (the host sends no line beside one: rule 4 of the placement contract).
+  const placed = firstLine(r.summary)
+  const line = placed || firstLine(r.line)
+  const by = placed ? '' : str(r.lineBy)
   const marks = []
   if (chat && r.mentionsMe === true) marks.push('mentions you')
   if (r.back) marks.push('back: new activity')
@@ -155,7 +158,9 @@ function rowModel(r, now, labels = new Map()) {
   const raw = chat ? firstLine(r.preview) || str(r.title) : ''
   const sourceText = chat ? raw : firstLine(r.preview)
   const name = labels.get(by)
-  const summaryTitle = !line ? '' : !by ? 'Summary by an annotator' : name && name !== by ? `Summary by ${name} (${by})` : `Summary by ${by}`
+  const summaryTitle = placed
+    ? `Summary by ${str(placementLabel) || 'the placement provider'}`
+    : !line ? '' : !by ? 'Summary by an annotator' : name && name !== by ? `Summary by ${name} (${by})` : `Summary by ${by}`
   return {
     key: r.key,
     badge: str(r.badge) || 'FEED',
@@ -177,7 +182,51 @@ function rowModel(r, now, labels = new Map()) {
     unread: r.read === false,
     canOpen: r.canOpen === true,
     actions: [...sourceActions, ...own],
+    // The placement provider's part (placementOf in the host; absent on a guest's state and on a row it did not
+    // judge): the dim reason line, the deadline as written, its notes, Undo and Wrong? with the form's choices.
+    why: firstLine(r.why),
+    due: str(r.due),
+    notes: arr(r.notes).filter((n) => typeof n === 'string' && n).slice(0, 3),
+    rowActions: arr(r.rowActions)
+      .filter((a) => a && (a.id === 'wrong' || a.id === 'undo'))
+      .map((a) => ({ id: a.id, label: str(a.label) || (a.id === 'wrong' ? 'Wrong?' : 'Undo') })),
+    wrongChoices: arr(r.wrongChoices).filter((c) => c && typeof c.id === 'string').map((c) => ({ id: c.id, label: str(c.label) || c.id })),
+    // A row in Not judged yet: drawn as a plain row (the source's preview or an annotator's line), nothing more.
+    notJudged: r.notJudged === true,
   }
+}
+
+/** The in-page status chip: "Secretary: on · 2 would-do", or null (no provider in the state: every guest's). */
+function placementLine(state) {
+  const p = state && state.placement
+  if (!p || typeof p !== 'object') return null
+  const label = str(p.label)
+  const status = str(p.status)
+  if (!label) return null
+  return status ? `${label}: ${status}` : label
+}
+
+/**
+ * The Wrong? form of one row: the provider's groups (`state.placement.groups`), the one picked (the draft's, else
+ * the row's own group), the row's choices with the ones ticked, the note (at most 500) and "improve the
+ * instructions". `draft` is what the person has entered so far (it outlives a redraw).
+ */
+function wrongForm(state, row, groupId, draft = {}) {
+  const groups = arr(state && state.placement && state.placement.groups)
+    .filter((g) => g && typeof g.id === 'string')
+    .map((g) => ({ id: g.id, name: str(g.name) || g.id }))
+  const has = (id) => groups.some((g) => g.id === id)
+  const group = has(draft.group) ? draft.group : has(groupId) ? groupId : groups.length ? groups[0].id : null
+  const ticked = new Set(arr(draft.actions))
+  const choices = arr(row && row.wrongChoices)
+    .filter((c) => c && typeof c.id === 'string')
+    .map((c) => ({ id: c.id, label: str(c.label) || c.id, on: ticked.has(c.id) }))
+  return { key: row ? row.key : null, groups, group, choices, note: str(draft.note).slice(0, 500), improve: draft.improve === true }
+}
+
+/** What the form sends: the host checks every field again against what it holds for the row. */
+function wrongMessage(form) {
+  return { type: 'wrong', key: form.key, group: form.group, actions: form.choices.filter((c) => c.on).map((c) => c.id), note: form.note, improve: form.improve }
 }
 
 /** The annotators' labels by plugin id, from the state's `annotators` (each sent once, not per row). */
@@ -309,7 +358,13 @@ function viewModel(state, ui) {
     .map((g) => {
       const rows = arr(g.rows).filter(bySource)
       const n = filter === 'all' && Number.isFinite(g.count) ? g.count : rows.length
-      return { id: g.id, name: str(g.name), count: n, more: Math.max(0, n - rows.length), open: groupOpen(g, remembered), rows }
+      // A provider's group: "· N today" in its header; Not judged yet is never collapsed.
+      const extra = {
+        ...(Number.isInteger(g.today) && g.today >= 0 ? { today: g.today } : {}),
+        ...(g.special === true ? { special: true } : {}),
+        ...(g.notJudged === true ? { notJudged: true } : {}),
+      }
+      return { id: g.id, name: str(g.name), count: n, more: Math.max(0, n - rows.length), open: g.notJudged === true ? true : groupOpen(g, remembered), rows, ...extra }
     })
     .filter((g) => g.count > 0)
   let empty = null
@@ -445,6 +500,9 @@ if (typeof module !== 'undefined' && module.exports) {
     fromText,
     placeText,
     rowModel,
+    placementLine,
+    wrongForm,
+    wrongMessage,
     annotatorLabels,
     doneRowModel,
     sourceLine,

@@ -331,7 +331,7 @@ test('active: Not judged yet first, the provider\'s groups, Rest; rows by score 
   assert.equal(un.notJudged, true)
   assert.match(un.reason, /^rule 1/)
   assert.equal('summary' in un || 'rowActions' in un, false)
-  assert.deepEqual(s.placement, { label: 'Secretary', status: 'on · 2 would-do' })
+  assert.deepEqual(s.placement, { label: 'Secretary', status: 'on · 2 would-do', groups: [{ id: 'act', name: 'To act on' }, { id: 'fyi', name: 'FYI' }] })
   // The badge: unread rows of Not judged yet and the provider's badge groups (act), one count.
   assert.equal(ctx.badges.at(-1), 5 + 3)
   assert.deepEqual(await ctx.provided.inbox.groups(), [{ id: '_unjudged', name: 'Not judged yet' }, { id: 'act', name: 'To act on' }, { id: 'fyi', name: 'FYI' }, { id: 'rest', name: 'Rest' }])

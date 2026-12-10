@@ -656,7 +656,8 @@ function createInbox(ctx, opts = {}) {
       groupsOpen: owner ? openOf(storedOpen, view.placed.map((g) => g.id)) : openOf(groupsOpen),
       limited,
       // The provider's name and status line: the owner's state only (the in-page chip, never the panel header).
-      ...(owner ? { placement: { label: placement.label(), status: placement.status() } } : {}),
+      // `groups`: the provider's own, for the Wrong? form (Not judged yet and Inbox's Rest are not its to name).
+      ...(owner ? { placement: { label: placement.label(), status: placement.status(), groups: placement.groups().map((g) => ({ id: g.id, name: g.name })) } } : {}),
     }
   }
 
@@ -1362,6 +1363,16 @@ function createInbox(ctx, opts = {}) {
   }
 
   /**
+   * The placement provider as the page lists it (read-only), or null when none is picked: label, plugin id, its
+   * groups and placements held, refusals, the last snapshot error (Inbox's words), whether it is in force.
+   */
+  function pagePlacement() {
+    const info = placement ? placement.info() : null
+    if (!info) return null
+    return { pluginId: info.pluginId, label: info.label, groups: info.groups, count: info.count, refused: info.refused + info.overCap, active: placement.active(), ...(info.error ? { error: info.error } : {}) }
+  }
+
+  /**
    * One rule of a draft tried over the items Inbox shows now (Done and snoozed left out), with cached
    * Jev answers only: how many it would place where it stands (earlier rules take theirs first), how
    * many it holds for on its own, how many wait for a Jev answer, and five of the placed ones. A
@@ -1438,13 +1449,15 @@ function createInbox(ctx, opts = {}) {
       const extra = scope === 'project' ? { useGlobal: projectSettings === null } : {}
       const shown = scope === 'project' ? projectSettings || globalSettings : globalSettings
       const annotatorsNow = pageAnnotators()
-      sentAnnotators = JSON.stringify(annotatorsNow)
-      send({ type: 'settings', scope, ...extra, saved, settings: shown, table: TABLE, defaults: S.defaults(), sources: pageSources(), annotators: annotatorsNow, jev: jev.available() })
+      // The placement provider's line only when one is picked: the message is 0.5.0's otherwise.
+      const placementNow = pagePlacement()
+      sentAnnotators = JSON.stringify([annotatorsNow, placementNow])
+      send({ type: 'settings', scope, ...extra, saved, settings: shown, table: TABLE, defaults: S.defaults(), sources: pageSources(), annotators: annotatorsNow, ...(placementNow ? { placement: placementNow } : {}), jev: jev.available() })
     }
     // A plain read (`saved: false`): the page keeps a draft being edited over it, as it does for the sources.
     const entry = {
       pushAnnotators() {
-        if (JSON.stringify(pageAnnotators()) !== sentAnnotators) sendSettings(false)
+        if (JSON.stringify([pageAnnotators(), pagePlacement()]) !== sentAnnotators) sendSettings(false)
       },
     }
     let closed = false
