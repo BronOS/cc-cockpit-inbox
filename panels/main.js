@@ -163,6 +163,16 @@ function wrongFormEl(r, groupId) {
   const form = el('form', { class: 'wrong-form', 'aria-label': 'Wrong?' })
   // A click or a key in the form is the form's, never the row's (the row click opens the item).
   form.addEventListener('click', (ev) => ev.stopPropagation())
+  // Esc anywhere in the form is Cancel (the page's key handler skips fields, so Esc in the note or the select did
+  // nothing), and the keyboard goes back to the row.
+  form.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape' || ev.altKey || ev.ctrlKey || ev.metaKey) return
+    ev.preventDefault()
+    ev.stopPropagation()
+    ui.wrong = null
+    render()
+    focusSel()
+  })
   form.addEventListener('submit', (ev) => {
     ev.preventDefault()
     post('wrong', wrongMessage(f))
