@@ -298,8 +298,19 @@ function doneRowEl(e) {
 }
 
 function groupEl(g) {
+  const head = () => [el('span', { text: g.name }), el('span', { class: 'cc-count', text: String(g.count) }), g.today !== undefined ? el('span', { class: 'today cc-muted', text: `· ${g.today} today` }) : null]
+  // Not judged yet is always open (viewModel): drawn as details it showed a chevron, a click shut it and the next
+  // redraw sprang it open again. It is the style guide's header that never collapses instead.
+  if (g.notJudged) {
+    const box = el('div', { class: 'cc-group', 'data-group': g.id }, el('div', { class: 'cc-group-title', 'data-group': g.id }, ...head()))
+    const list = el('ul', { class: 'cc-list', 'aria-label': g.name })
+    for (const r of g.rows) list.append(...rowEl(r, g.id))
+    box.append(list)
+    if (g.more > 0) box.append(el('div', { class: 'more cc-muted', text: `${g.more} more not shown: search or narrow by source` }))
+    return box
+  }
   const d = el('details', { class: 'cc-group', open: g.open, 'data-group': g.id },
-    el('summary', { class: 'cc-group-title', 'data-group': g.id }, el('span', { text: g.name }), el('span', { class: 'cc-count', text: String(g.count) }), g.today !== undefined ? el('span', { class: 'today cc-muted', text: `· ${g.today} today` }) : null))
+    el('summary', { class: 'cc-group-title', 'data-group': g.id }, ...head()))
   // Setting `open` while building fires a `toggle` too: only a change from what was drawn is the person's.
   d.addEventListener('toggle', () => {
     if (d.open === g.open) return
