@@ -446,3 +446,107 @@ test('the page draws a summary as the main text with a teal marker, the original
   assert.match(js, /text: '✦', title: m\.summaryTitle/)
   assert.ok(!js.includes('lineTitle'), 'no row-wide hover with the raw preview')
 })
+
+// ---- a placement provider's rows (the owner's state) -------------------------------------------------
+{
+  const L = require('../panels/rowlogic')
+  const T = { timeout: 10000 }
+  const base = { key: 'k1', source: 'bronos.mail', id: 'a1', title: 'Report', time: Date.parse('2026-11-03T12:00:00Z'), read: false, labels: ['fm'], actions: [], canOpen: true, badge: 'MAIL', color: 'red', label: 'Mail', kind: 'mail', preview: 'the source text' }
+
+  test('a placed row: the summary leads (with the provider in its hover), why, due, notes, Undo and Wrong?', T, () => {
+    const m = L.rowModel({ ...base, summary: 'Ann wants the report', why: 'asks you directly', due: 'Friday', notes: ['would mark read'], rowActions: [{ id: 'wrong', label: 'Wrong?' }, { id: 'undo', label: 'Undo' }, { id: 'run', label: 'x' }], wrongChoices: [{ id: 'not:markRead', label: 'Mark read' }] }, Date.parse('2026-11-03T12:42:00Z'), new Map(), 'Secretary')
+    assert.equal(m.summary, 'Ann wants the report')
+    assert.equal(m.summaryTitle, 'Summary by Secretary')
+    assert.equal(m.original, 'the source text')
+    assert.equal(m.why, 'asks you directly')
+    assert.equal(m.due, 'Friday')
+    assert.deepEqual(m.notes, ['would mark read'])
+    assert.deepEqual(m.rowActions, [{ id: 'wrong', label: 'Wrong?' }, { id: 'undo', label: 'Undo' }])
+    assert.deepEqual(m.wrongChoices, [{ id: 'not:markRead', label: 'Mark read' }])
+    assert.equal(m.notJudged, false)
+  })
+
+  test('a row in Not judged yet, and any guest row: no provider part at all', T, () => {
+    for (const r of [{ ...base, notJudged: true, reason: 'rule 1: x' }, { ...base, reason: 'rule 1: x' }]) {
+      const m = L.rowModel(r, Date.parse('2026-11-03T12:42:00Z'))
+      assert.deepEqual([m.summary, m.why, m.due, m.notes, m.rowActions, m.wrongChoices], ['', '', '', [], [], []])
+      assert.equal(m.preview, 'the source text')
+    }
+    assert.equal(L.rowModel({ ...base, notJudged: true }, 0).notJudged, true)
+  })
+
+  test('groups: "· N today" passes through, Not judged yet is always open', T, () => {
+    const state = { groups: [{ id: '_unjudged', name: 'Not judged yet', collapsed: false, notJudged: true, count: 1, rows: [base] }, { id: 'act', name: 'To act on', today: 4, count: 1, rows: [{ ...base, key: 'k2' }] }, { id: 'fyi', name: 'FYI', special: true, collapsed: true, count: 1, rows: [{ ...base, key: 'k3' }] }], sources: [{ pluginId: 'bronos.mail', loaded: true }], groupsOpen: { _unjudged: false } }
+    const v = L.viewModel(state, { filter: 'all', open: { _unjudged: false } })
+    assert.deepEqual(v.groups.map((g) => [g.id, g.open, g.today, g.special, g.notJudged]), [['_unjudged', true, undefined, undefined, true], ['act', true, 4, undefined, undefined], ['fyi', false, undefined, true, undefined]])
+  })
+
+  test('groups: an empty Not judged yet is left out, as every empty group (0.5.0 drew none)', T, () => {
+    const g = (id, n, o = {}) => ({ id, name: id, collapsed: false, count: n, rows: Array.from({ length: n }, (_, i) => ({ ...base, key: id + i })), ...o })
+    const sources = [{ pluginId: 'bronos.mail', loaded: true }]
+    const v = L.viewModel({ groups: [g('_unjudged', 0, { name: 'Not judged yet', notJudged: true }), g('act', 1), g('fyi', 0)], sources }, { filter: 'all' })
+    assert.deepEqual(v.groups.map((x) => x.id), ['act'])
+    // Nothing anywhere: inbox zero, no Not judged yet header.
+    const z = L.viewModel({ groups: [g('_unjudged', 0, { name: 'Not judged yet', notJudged: true }), g('act', 0)], sources }, { filter: 'all' })
+    assert.deepEqual(z.groups, [])
+    assert.notEqual(z.empty, null)
+    // A source chip that leaves Not judged yet with none of its rows drops it too.
+    const f = L.viewModel({ groups: [g('_unjudged', 1, { name: 'Not judged yet', notJudged: true }), g('act', 1, { rows: [{ ...base, key: 'c1', source: 'bronos.chat' }] })], sources: [...sources, { pluginId: 'bronos.chat', loaded: true }] }, { filter: 'bronos.chat' })
+    assert.deepEqual(f.groups.map((x) => x.id), ['act'])
+  })
+
+  test('the status chip: the owner\'s state only', T, () => {
+    assert.equal(L.placementLine({ placement: { label: 'Secretary', status: 'on · 2 would-do' } }), 'Secretary: on · 2 would-do')
+    assert.equal(L.placementLine({ placement: { label: 'Secretary', status: '' } }), 'Secretary')
+    assert.equal(L.placementLine({}), null)
+    assert.equal(L.placementLine(null), null)
+  })
+
+  test('the Wrong? form: the provider\'s groups, the row\'s own picked first, the draft kept, the message', T, () => {
+    const state = { placement: { label: 'Secretary', groups: [{ id: 'act', name: 'To act on' }, { id: 'fyi', name: 'FYI' }] } }
+    const row = { ...base, wrongChoices: [{ id: 'not:markRead', label: 'Mark read' }, { id: 'file', label: 'File' }] }
+    const f = L.wrongForm(state, row, 'fyi', { key: 'k1' })
+    assert.deepEqual(f.groups.filter((g) => g.now).map((g) => g.id), ['fyi'], 'the row\'s own group is marked "(now)"')
+    assert.equal(f.group, 'fyi')
+    assert.deepEqual(f.choices.map((c) => c.on), [false, false])
+    const g = L.wrongForm(state, row, '_unjudged', { key: 'k1', group: 'act', actions: ['file', 'nope'], note: 'x'.repeat(600), improve: true })
+    assert.equal(g.group, 'act')
+    assert.deepEqual(g.choices.map((c) => c.on), [false, true])
+    assert.equal(g.note.length, 500)
+    assert.deepEqual(L.wrongMessage(g), { type: 'wrong', key: 'k1', rev: '', stale: false, group: 'act', actions: ['file'], note: 'x'.repeat(500), improve: true })
+    assert.equal(L.wrongForm({}, row, 'act', {}).group, null, 'no provider groups in the state: nothing to send')
+    // The version: the row's at the first draw, then the draft's (a redraw on a newer row keeps the one it opened on).
+    assert.equal(L.wrongForm(state, { ...row, rev: 'r1' }, 'fyi', { key: 'k1' }).rev, 'r1')
+    assert.equal(L.wrongMessage(L.wrongForm(state, { ...row, rev: 'r2' }, 'fyi', { key: 'k1', rev: 'r1' })).rev, 'r1')
+  })
+
+  test('the Wrong? form closes when its row shows a newer version of the item', T, () => {
+    const model = (rev) => ({ groups: [{ rows: [{ key: 'k1', rev }] }, { rows: [{ key: 'k2', rev: 'x' }] }] })
+    assert.equal(L.wrongStale(model('r1'), { key: 'k1', rev: 'r1' }), false)
+    assert.equal(L.wrongStale(model('r2'), { key: 'k1', rev: 'r1' }), true, 'a reply came')
+    assert.equal(L.wrongStale(model(undefined), { key: 'k1', rev: 'r1' }), true, 'no version on the row now')
+    assert.equal(L.wrongStale(model('r2'), { key: 'k1' }), false, 'not drawn yet: no version to compare')
+    assert.equal(L.wrongStale({ groups: [] }, { key: 'k1', rev: 'r1' }), false, 'the row is not drawn (a filter): left to the key check')
+    assert.equal(L.wrongStale(model('r1'), null), false)
+    // Opened on the old rev's stand-in verdict (stale), and the judged one lands at the same rev: another verdict.
+    const sm = (stale) => ({ groups: [{ rows: [{ key: 'k1', rev: 'r1', ...(stale ? { stale: true } : {}) }] }] })
+    assert.equal(L.wrongStale(sm(true), { key: 'k1', rev: 'r1', stale: true }), false)
+    assert.equal(L.wrongStale(sm(false), { key: 'k1', rev: 'r1', stale: true }), true, 'judged now')
+    assert.equal(L.wrongStale(sm(false), { key: 'k1', rev: 'r1', stale: false }), false)
+    const state = { placement: { groups: [{ id: 'act', name: 'To act on' }] } }
+    assert.equal(L.wrongForm(state, { key: 'k1', rev: 'r1', stale: true }, 'act', { key: 'k1' }).stale, true)
+    assert.equal(L.wrongForm(state, { key: 'k1', rev: 'r1' }, 'act', { key: 'k1', rev: 'r1', stale: true }).stale, true, 'the draft keeps what it opened on')
+  })
+}
+
+test('note chips: the kind comes from the note\'s own words', () => {
+  const L = require('../panels/rowlogic')
+  assert.equal(L.noteKind('would file'), 'would')
+  assert.equal(L.noteKind('would mark read'), 'would')
+  assert.equal(L.noteKind('would start night-incident'), 'start')
+  assert.equal(L.noteKind('not allowed: mark read'), 'refused')
+  assert.equal(L.noteKind('cap reached'), 'cap')
+  assert.equal(L.noteKind('not run'), 'plain')
+  assert.equal(L.noteKind('model answer unusable'), 'plain')
+  assert.equal(L.noteKind(7), 'plain')
+})

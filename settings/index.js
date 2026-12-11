@@ -29,6 +29,8 @@ const page = {
   defaults: null,
   sources: [],
   annotators: [],
+  // The placement provider (inbox-placement), or null when none is picked.
+  placement: null,
   jevOn: false,
   open: null,
   error: null,
@@ -366,6 +368,21 @@ function sourcesCard() {
   return section('Sources', SOURCE_NOTE, body)
 }
 
+/** The placement provider (read-only), only when one is picked: who places the rows, and how it is doing. */
+function placementCard() {
+  const p = page.placement
+  if (!p || typeof p !== 'object' || typeof p.pluginId !== 'string') return null
+  const parts = [p.active ? `places the rows in ${Number(p.groups) || 0} groups` : 'not placing rows now: your rules do']
+  if (Number(p.count) > 0) parts.push(`${Number(p.count)} placed`)
+  if (Number(p.refused) > 0) parts.push(`${Number(p.refused)} refused`)
+  if (typeof p.error === 'string' && p.error) parts.push(p.error)
+  const problem = Boolean(p.error) || Number(p.refused) > 0
+  const body = el('ul', { class: 'cc-settings-grid sources', 'aria-label': 'Placement' },
+    el('li', { class: 'cc-settings-item' },
+      el('div', { class: 'cc-row-main' }, el('span', { class: 'cc-row-title', text: String(p.label || p.pluginId), title: p.pluginId }), el('span', { class: problem ? 'cc-row-meta cc-error' : 'cc-row-meta', text: `${p.pluginId} · ${parts.join(' · ')}` }))))
+  return section('Placement', PLACEMENT_NOTE, body)
+}
+
 /** The annotators (read-only), only when there is one: Inbox works the same without any. */
 function annotatorsCard() {
   if (!page.annotators.length) return null
@@ -496,8 +513,10 @@ function render() {
   const mode = pageMode(page.scope, page.useGlobal)
   if (mode.switch) main.append(setCard())
   const annotators = annotatorsCard()
-  if (mode.editable) main.append(groupsCard(), rulesCard(), sourcesCard(), ...(annotators ? [annotators] : []), agendaCard(), overlayCard())
-  else main.append(readonlyGroupsCard(page.draft), readonlyRulesCard(page.draft), sourcesCard(), ...(annotators ? [annotators] : []), readonlyAgendaCard(page.draft), readonlyOverlayCard(page.draft))
+  const placed = placementCard()
+  const extras = [...(placed ? [placed] : []), ...(annotators ? [annotators] : [])]
+  if (mode.editable) main.append(groupsCard(), rulesCard(), sourcesCard(), ...extras, agendaCard(), overlayCard())
+  else main.append(readonlyGroupsCard(page.draft), readonlyRulesCard(page.draft), sourcesCard(), ...extras, readonlyAgendaCard(page.draft), readonlyOverlayCard(page.draft))
   if (focus) {
     const n = document.querySelector(`[data-f="${CSS.escape(focus)}"]`)
     // Scrolled to only when it moved there: a redraw keeps the view where it was.
@@ -514,6 +533,7 @@ ccPanel.onMessage((m) => {
     page.defaults = m.defaults || null
     page.sources = Array.isArray(m.sources) ? m.sources : []
     page.annotators = Array.isArray(m.annotators) ? m.annotators : []
+    page.placement = m.placement && typeof m.placement === 'object' ? m.placement : null
     page.jevOn = m.jev === true
     page.scope = m.scope === 'project' ? 'project' : 'app'
     const wasGlobal = page.useGlobal

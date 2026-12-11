@@ -480,3 +480,133 @@ test('a feed event from a provider not yet joined during a failed read throws no
   assert.deepEqual(s.get('bronos.mail').items.map((i) => i.id), ['m1'])
   s.dispose()
 })
+
+// ---- a placement provider active: guests get Inbox's own state, only the owner reaches the provider ----
+{
+  const { fakePlacement } = require('./fakes')
+  const PF = require('./placement-fixtures')
+  const T = { timeout: 10000 }
+  const OWNER = { view: 'desktop', access: 'owner' }
+  const key = (id) => require('../dist/lib/util').keyOf('bronos.mail', id)
+  // Every string the provider sends carries SENT, every id it names "sentinel": none may reach a guest's page.
+  const SENT_SYNC = {
+    groups: [{ id: 'sentinel-act', name: 'SENT group', badge: true, today: 7 }, { id: 'sentinel-fyi', name: 'SENT special', special: true }],
+    placements: [
+      PF.P('a1', { group: 'sentinel-act', extra: { score: 70, summary: 'SENT summary', why: 'SENT why', due: 'SENT due', notes: ['SENT note'], rowActions: [{ id: 'wrong', label: 'SENT wrong' }, { id: 'undo', label: 'SENT undo' }], wrongChoices: [{ id: 'not:markRead', label: 'SENT choice' }, { id: 'file', label: 'SENT file' }] } }),
+      PF.P('a2', { group: 'sentinel-fyi', extra: { summary: 'SENT two' } }),
+    ],
+    status: { text: 'SENT status' },
+  }
+  const sentPlacement = () => fakePlacement(structuredClone(SENT_SYNC), { label: 'SENT label', features: [] })
+  const views = { desktop: 'owner', 'web:1': 'read', 'web:2': 'write' }
+
+  test('placement active: read and write guests never get a provider string or group id, whatever is clicked', T, async () => {
+    const { ctx, inbox } = await PF.active({ items: [PF.item2('a1'), PF.item2('a2'), PF.item2('u1', { title: 'urgent' })], pl: sentPlacement(), views })
+    // The owner's state has the provider's fields (the check below would pass on an empty state otherwise).
+    assert.ok(JSON.stringify(PF.stateOf(ctx, 'desktop')).includes('SENT summary'))
+    for (const [m, from] of [
+      [{ type: 'hello' }, { view: 'web:2', access: 'write' }],
+      // Words only the provider's summary has: a guest's search must find nothing by them.
+      [{ type: 'search', query: 'summary' }, { view: 'web:2', access: 'write' }],
+      [{ type: 'search', query: 'item' }, OWNER],
+      [{ type: 'groupOpen', id: 'sentinel-act', open: false }, OWNER],
+      [{ type: 'rowAction', key: key('a1'), action: 'undo' }, { view: 'web:2', access: 'write' }],
+      [{ type: 'wrong', key: key('a1'), group: 'sentinel-fyi' }, OWNER],
+      [{ type: 'done', key: key('a1') }, OWNER],
+    ]) {
+      await ctx.sendPanel(m, from)
+      await PF.settle()
+      if (m.query === 'summary') {
+        assert.equal(PF.stateOf(ctx, 'web:2').search.count, 0)
+        assert.equal(PF.stateOf(ctx, 'desktop').search.count, 1, 'the owner finds a1 by its summary')
+      }
+    }
+    for (const v of ['web:1', 'web:2']) {
+      const text = JSON.stringify(ctx.postsTo(v))
+      assert.ok(ctx.postsTo(v).some((m) => m.type === 'state'), v)
+      assert.equal(/SENT|sentinel|_unjudged/.test(text), false, `${v} got a provider string: ${(text.match(/.{0,40}(SENT|sentinel|_unjudged).{0,40}/) || [])[0]}`)
+      assert.deepEqual(PF.stateOf(ctx, v).groups.map((g) => g.id), ['now', 'mail', 'rest'], 'Inbox\'s own groups')
+    }
+    assert.equal(/SENT|sentinel/.test(JSON.stringify(ctx.headers)), false, 'never in the panel header')
+    // While active nothing is broadcast: a view Inbox does not know gets nothing.
+    const since = ctx.postOpts.findIndex((o) => o !== null)
+    assert.ok(since >= 0)
+    assert.ok(ctx.postOpts.slice(since).every((o) => o !== null && typeof o.view === 'string'))
+    assert.deepEqual(ctx.postsTo('web:9').slice(since), [])
+    inbox.dispose()
+  })
+
+  test('placement active: a closed view gets no more posts; a new one gets its state on the next publish', T, async () => {
+    const { ctx, inbox } = await PF.active({ items: [PF.item2('a1')], pl: sentPlacement(), views })
+    ctx.closeView('web:1')
+    const n = ctx.postsTo('web:1').length
+    ctx.openView('web:3', 'read')
+    await ctx.sendPanel({ type: 'hello' }, OWNER)
+    await PF.settle()
+    assert.equal(ctx.postsTo('web:1').length, n)
+    assert.equal(/SENT/.test(JSON.stringify(ctx.postsTo('web:3'))), false)
+    assert.ok(PF.stateOf(ctx, 'web:3'))
+    inbox.dispose()
+  })
+
+  test('placement active: rowAction and Wrong? from a guest, a spoofed owner or no from never reach the provider', T, async () => {
+    const { ctx, pl, inbox } = await PF.active({ items: [PF.item2('a1')], pl: sentPlacement(), views })
+    const before = ctx.logs.length
+    for (const from of [{ view: 'web:1', access: 'read' }, { view: 'web:2', access: 'write' }, { view: 'web:1', access: 'owner' }, { view: 'web:9', access: 'owner' }, undefined, { access: 'owner' }]) {
+      await ctx.sendPanel({ type: 'rowAction', key: key('a1'), action: 'undo' }, from)
+      await ctx.sendPanel({ type: 'wrong', key: key('a1'), group: 'sentinel-fyi', actions: [] }, from)
+    }
+    await PF.settle()
+    assert.equal(pl.count('rowAction'), 0)
+    const refusals = ctx.logs.slice(before).filter((l) => /refused, not from the owner/.test(l[1]))
+    assert.equal(refusals.length, 12)
+    assert.equal(refusals.some((l) => /SENT|a1/.test(l[1])), false, 'logged by category only')
+    inbox.dispose()
+  })
+
+  test('placement active: the owner\'s row actions go with Inbox\'s own ref; Wrong? checked against the row; answers to the clicking view only', T, async () => {
+    const { ctx, pl, inbox } = await PF.active({ items: [PF.item2('a1'), PF.item2('a2')], pl: sentPlacement(), views: { ...views, 'web:4': 'owner' } })
+    // A placed row says which version it shows (the Wrong? form checks it); a guest's rows never carry it.
+    assert.equal(PF.rowIn(PF.stateOf(ctx, 'desktop'), 'a1').rev, 'a1-r1')
+    assert.equal('rev' in PF.rowIn(PF.stateOf(ctx, 'web:1'), 'a1'), false)
+    // The page's own id, rev or ref are never used: Inbox builds the ref from what it holds.
+    await ctx.sendPanel({ type: 'rowAction', key: key('a1'), action: 'undo', rev: 'forged', ref: { source: 'x', id: 'y', rev: 'z' } }, OWNER)
+    await PF.settle()
+    assert.deepEqual(pl.calls.filter((c) => c[0] === 'rowAction').map((c) => c.slice(1, 3)), [[{ source: 'bronos.mail', id: 'a1', rev: 'a1-r1' }, 'undo']])
+    // An action the row does not offer: no call, a notice to the clicking view only.
+    await ctx.sendPanel({ type: 'rowAction', key: key('a2'), action: 'undo' }, OWNER)
+    await ctx.sendPanel({ type: 'rowAction', key: key('a1'), action: 'run' }, OWNER)
+    // Wrong? with a group the provider does not have, an action the row does not offer, junk: refused.
+    for (const bad of [{ group: 'nope' }, { group: 'now' }, { group: 'sentinel-fyi', actions: ['markRead'] }, { group: 'sentinel-fyi', actions: 'file' }, { group: 'sentinel-fyi', actions: Array(60).fill('file') }]) {
+      await ctx.sendPanel({ type: 'wrong', key: key('a1'), rev: 'a1-r1', ...bad }, OWNER)
+    }
+    // A form opened on another version of the item (a reply came while it was open), or one that names none: refused.
+    await ctx.sendPanel({ type: 'wrong', key: key('a1'), rev: 'a1-r0', group: 'sentinel-fyi' }, OWNER)
+    await ctx.sendPanel({ type: 'wrong', key: key('a1'), group: 'sentinel-fyi' }, OWNER)
+    await PF.settle()
+    assert.equal(pl.count('rowAction'), 1)
+    const RLO = String.fromCodePoint(0x202e)
+    const note = `please ${RLO}file\nthis ${'n'.repeat(700)}`
+    await ctx.sendPanel({ type: 'wrong', key: key('a1'), rev: 'a1-r1', group: 'sentinel-fyi', actions: ['file', 'not:markRead', 'file'], note, improve: true, extra: 'dropped' }, OWNER)
+    await PF.settle()
+    const [, ref, action, data] = pl.calls.filter((c) => c[0] === 'rowAction')[1]
+    assert.deepEqual([ref, action], [{ source: 'bronos.mail', id: 'a1', rev: 'a1-r1' }, 'wrong'])
+    assert.deepEqual(Object.keys(data).sort(), ['actions', 'group', 'improve', 'note'])
+    assert.deepEqual(data.actions, ['file', 'not:markRead'])
+    assert.equal(data.group, 'sentinel-fyi')
+    assert.equal(data.improve, true)
+    assert.equal(data.note.length, 500)
+    assert.ok(data.note.startsWith('please file this n'))
+    // The provider refuses: the notice goes to the clicking view only (not the other owner view, not a guest).
+    pl.reply = { ok: false, message: 'model down' }
+    await ctx.sendPanel({ type: 'rowAction', key: key('a1'), action: 'undo' }, { view: 'web:4', access: 'owner' })
+    await PF.settle()
+    const notices = (v) => ctx.postsTo(v).filter((m) => m.type === 'notice').map((m) => m.text)
+    assert.deepEqual(notices('web:4'), ['SENT undo failed: model down'])
+    assert.equal(notices('desktop').length, 9, 'its own refusals only')
+    assert.equal(notices('desktop').filter((t) => /changed while the Wrong\? form was open/.test(t)).length, 2)
+    assert.deepEqual(notices('web:1'), [])
+    assert.deepEqual(notices('web:2'), [])
+    inbox.dispose()
+  })
+}

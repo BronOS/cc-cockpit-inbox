@@ -259,6 +259,112 @@ interface Annotation {
 - The store starts beside the sources but the first paint does not wait for it. An annotator leaving the set takes
   its annotations with it. An app whose `useAll` refuses the name: one warn, no annotations.
 
+## The placement contract (`inbox-placement`, v1)
+
+One plugin (Secretary, `bronos.secretary`) may place the rows itself: its own groups, a summary, a reason, a
+deadline, notes and row actions. Inbox `uses` `inbox-placement` 1 and does **not** collect it: the project's pick
+applies and only the picked provider's events reach Inbox (`dist/lib/placement.js`, over `ctx.services.use`).
+
+**Provider methods** (async, plain data, every argument untrusted on both sides):
+
+| Method | Returns | Notes |
+|---|---|---|
+| `describe()` | `{ label: string (1-24), features: string[] }` | v1 features: none |
+| `snapshot()` | `PlacementSync` | from memory, never a model call; asked at start and when the pick changes |
+| `memory({ entries, full })` | `{ ok: true }` | Inbox to provider, Done and snooze: `entries: { source, id, rev, kind: 'done' \| 'snooze' \| 'none', at }[]` (at most 1000 a call; `none` = taken back); `full: true` replaces the provider's set and carries the newest 1000 entries of items in the feeds |
+| `rowAction(ref, action, data?)` | `{ ok: true } \| { ok: false, message (≤ 300) }` | `ref { source, id, rev }` built by Inbox from its own copy; `action` a row's `rowActions` id (`wrong`, `undo`); `wrong`'s `data { group, actions: string[], note (≤ 500), improve: boolean }` |
+
+**Provider events** (`ctx.services.emit('inbox-placement', …)`):
+
+| Event | Data |
+|---|---|
+| `placement` | `Placement` (whole; replaces the provider's for (source, id)) |
+| `cleared` | `{ keys: { source, id }[] }` (1-500) |
+| `sync` | `PlacementSync`; also sent once right after the provider starts |
+| `status` | `{ text: string (≤ 60) }`: the owner's status line ("on · 2 would-do", "model down") |
+
+```ts
+interface PlacementSync { groups: Group[]; placements: Placement[] /* ≤ 5000 */; status: { text: string } }
+interface Group {
+  id: string            // ^[a-z][a-z0-9-]{0,31}$, ≤ 20, unique; may be 'rest'
+  name: string          // 1-40, one line
+  special?: true        // at most one: collapsed, its rows carry Undo
+  today?: number        // integer ≥ 0: drawn as "· N today" in the group's header
+  badge?: true          // counts unread toward the panel badge
+}
+interface Placement {
+  source: string; id: string; rev: string        // FeedItem rules; applies only while rev is the item's current rev
+  state: 'judged' | 'stale' | 'pending'          // stale: the old verdict re-sent at the new rev
+  group?: string                                 // absent when pending; a group id of the latest sync's groups
+  score?: number                                 // integer 0-100: orders rows in a group, never shown
+  summary?: string                               // ≤ 200, one line
+  why?: string                                   // ≤ 160, one line: the dim second line (not `reason`: that is the rule's)
+  due?: string                                   // ≤ 80: the deadline as written, drawn beside the time
+  notes?: string[]                               // ≤ 3, each ≤ 40
+  rowActions?: { id: 'wrong' | 'undo'; label: string }[]   // ≤ 2
+  wrongChoices?: { id: string; label: string }[]           // ≤ 6, ids ^[a-z][A-Za-z0-9:-]{0,39}$
+}
+```
+
+**Inbox's rules for it** (the host's comments name them by number):
+
+1. **Active** = the app has `ctx.views` and `ctx.services.provider`, `provider('inbox-placement')` names a plugin,
+   and its last full set had at least one group. `provider()` is read at every build and in the minute tick (a use
+   handle has no provider-change event; a read that throws is none). Not active: exactly 0.5.0 for an owner view
+   (`test/golden.test.js` compares the owner's posted bytes with a run recorded on 0.5.0); on an app with `ctx.views`
+   the posts still go per view and a guest's state is rule 7's. A pick change drops everything held and asks `snapshot()`;
+   an old provider's late answer is dropped.
+2. Active: Not judged yet (reserved id `_unjudged`, never collapsed, counted in the badge, left out of the page while it
+   has no row, as 0.5.0's page drops every empty group) first, then the provider's
+   groups, then Inbox's Rest unless the provider named `rest`. A judged or stale placement at the item's current rev
+   naming a group of the latest set places the row. Any other row (pending, none, an old rev, an unknown group) is
+   placed by Inbox's rules: a rule to Rest (or to a group since deleted) sends it to Rest, any other rule or none to
+   Not judged yet, ordered by the position of the rule's group in Inbox's own list, then time. Such a row is drawn as
+   a plain row: the source's preview or an annotator's line, its rule's reason. In the owner's state, a Not judged
+   yet row whose placement is `pending` at the item's current rev also shows that placement's `notes` as chips (the
+   provider's word on why there is no verdict yet, such as "model answer unusable" when its model failed for good).
+3. Within a provider group: score descending, unscored after, then time. A score-only change re-sorts.
+4. The active provider's own annotations (if it also annotates) are not read, line or labels; another annotator's
+   labels count, and its line shows only on a row with no summary.
+5. Done, snooze and undo stay Inbox's. Search also covers `summary` and `why`, in the owner's state only. After the
+   provider's first full set (its first snapshot, or a `sync`) and after every `sync` since (a provider sends one at
+   its start, so a reload gets it again) Inbox sends its memory (`full`), after that the changes: Done, snooze, undo, Back to
+   Inbox, a done item back on a new rev (`none` at that rev). A failed call is logged at most once a minute and holds
+   the changes for a minute; the next push carries them. Never a loop.
+6. Validation as for annotations: caps cut, a bad key, rev or state refused whole, unknown fields dropped, bidi and
+   zero-width characters stripped, refusals counted (the settings page's Placement line); a malformed `sync` or
+   `snapshot()` keeps the held set; a valid one with no groups turns placement off.
+7. **Guests, fail closed**: on an app with `ctx.views`, active or not, Inbox posts per view known to `ctx.views` (never
+   a broadcast; a view it does not know gets nothing): an owner view the full state (0.5.0's while not active), a read
+   or write guest's Inbox's own state, built by the 0.5.0 code over Inbox's groups and rules, with cached Jev answers
+   only. No provider group, placement, summary, `why`, note, row action or status reaches a guest, and no
+   annotator's line, labels or annotators list either: a guest's rows are the sources' own items, placed by the rules
+   over them (an annotator's label moves only the owner's row), and a guest's search runs over them. Annotators write
+   summaries of private items, and a placement provider may be one while it is not active (its instructions do not
+   parse, two providers and no pick, another one picked); a plugin cannot list who provides `inbox-placement`, so no
+   annotator's text reaches a guest. Should `ctx.views.onChange` throw, the views are unknown and every view gets one
+   broadcast of the guest state. Notices go to the clicking
+   view; the status line is in the owner's state only (never the panel header); the badge is one count for all.
+8. `rowAction` and Wrong? reach the provider only from an owner view: the listener's `from.access` and
+   `ctx.views.access(view)` both `owner`. The page sends two messages for them, `key` being Inbox's row key (never a
+   ref the page builds):
+   - `{ type: 'rowAction', key, action }`: a row action other than Wrong? (`undo` in v1);
+   - `{ type: 'wrong', key, rev, stale, group, actions, note, improve }`: the Wrong? form, `group` the provider group picked,
+     `actions` the `wrongChoices` ids ticked, `note` the person's text, `improve` the "Improve with Claude" box.
+     `rev` is the version the row showed when the form opened (a placed row in the owner's state carries `rev`). It
+     is only a check: a form opened on another version (a reply came while it was open) is refused with a notice, and
+     the page closes the form itself once the row shows a newer one. `stale` is the same check for the verdict: a
+     row showing the old rev's stand-in carries `stale: true`, and a form opened on it is refused (and closed) once
+     the judged placement lands at the same rev. The ref is still Inbox's own.
+
+   Inbox turns them into `rowAction(ref, 'undo')` and `rowAction(ref, 'wrong', { group, actions, note, improve })`. The row must offer the action now (a judged placement at the current rev);
+   Wrong?'s group must be one of the provider's, its actions all among the row's `wrongChoices`, its note is cut to
+   500 with controls and bidi characters stripped. Anything else is dropped and logged by a fixed category.
+9. The `inbox` service: `groups()` is `[Not judged yet, …the provider's groups, Rest]`; the `new` event waits up
+   to 20 s for a judged placement instead of a line, carries the summary as its line (else the annotator's), and a
+   row still unjudged then goes out in `_unjudged`. A `stale` placement (the old rev's verdict kept in place) is not
+   judged here: its row waits too, and if it goes out unjudged its line is the annotator's, never the old summary.
+
 ## Inbox's own memory: Done (7)
 
 - **Done** (✓, `e`, the row action and the overlay button "Done (Inbox)") hides an item until an `item` event brings a
@@ -609,6 +715,21 @@ left for Oleg's review.
   and are placed again only when one of them changes; `rowOut` adds `line` and `lineBy`; the state's `annotators`;
   the settings page's `annotators`; refresh asks the annotators again.
 - `panels/rowlogic.js`: `rowModel(r, now, labels)` (`summary`, `summaryTitle` for the ✦, `original`), `annotatorLabels(state)`.
+
+## As built (placement, 0.6.0)
+
+- `dist/lib/feed.js`: `PLACE_CAPS`, `placementOf`, `placementGroupsOf`, `placementSyncOf`, `placementStatusOf`,
+  `placementDescOf`, `clean`.
+- `dist/lib/placement.js`: the store over `ctx.services.use('inbox-placement')` (`poll`, `tick`, `snapshot`, `memory`
+  paged by 1000, `rowAction`, generation-checked answers, the event buffer while a snapshot is pending).
+- `dist/host.js`: `build()` decides `placing` once and keeps Inbox's groups (`view.groups`) beside the provider's
+  (`view.placed`, `placedGroups`); `snapshot(…, mode)` is 0.5.0's builder for `null`, the same over `guestGroups`
+  (the sources' own items through `plainOf`, re-placed by the rules) for `guest`, `ownerRow` for `owner`;
+  `publishViews` (every post on an app with `ctx.views`, `perView`); `pushMemory`; `placementAction` and
+  `wrongData`; `notice(text, from)`.
+- `panels/rowlogic.js`: `rowModel(r, now, labels, placementLabel)` (`why`, `due`, `notes`, `rowActions`,
+  `wrongChoices`, `notJudged`), `placementLine`, `wrongForm`, `wrongMessage`; the group model keeps `today`.
+- Not run in the app yet: the panel was checked by its unit tests only.
 
 ## As built (0.2.0)
 

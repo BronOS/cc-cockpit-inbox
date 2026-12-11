@@ -286,3 +286,22 @@ test('done and snooze of an item done since the list was read: an error, no fals
   }
   inbox.dispose()
 })
+
+// ---- a placement provider active: `ccc inbox` lists the owner's groups -----------------------------------
+{
+  const PF = require('./placement-fixtures')
+  test('placement active: list shows Not judged yet and the provider\'s groups, a placed row\'s summary and why; why says who placed it', { timeout: 10000 }, async () => {
+    const { ctx, inbox } = await PF.active({
+      items: [PF.item2('a1', { title: 'Report' }), PF.item2('u1', { title: 'urgent call' })],
+      sync: { groups: PF.GROUPS, placements: [PF.P('a1', { extra: { summary: 'Ann wants the report', why: 'asks you directly' } })] },
+    })
+    const list = await ctx.runCli(['list'])
+    assert.match(list.stdout, /Not judged yet \(1\)\n1\. \[MAIL\] urgent call/)
+    assert.match(list.stdout, /To act on \(1\)\n2\. \[MAIL\] Report .*\n     summary: Ann wants the report\n     placed by Secretary: asks you directly\n/)
+    const why = await ctx.runCli(['why', '2'])
+    assert.match(why.stdout, /^Report \(bronos\.mail:a1\)\nplaced in To act on by Secretary: asks you directly\nsummary: Ann wants the report\nInbox's rules/)
+    inbox.dispose()
+    assert.equal(ctx.placementListenerCount(), 0)
+    assert.equal(ctx.viewListenerCount(), 0)
+  })
+}
