@@ -303,7 +303,10 @@ function doneRowEl(e) {
 }
 
 function groupEl(g) {
-  const head = () => [el('span', { text: g.name }), el('span', { class: 'cc-count', text: String(g.count) }), g.today !== undefined ? el('span', { class: 'today cc-muted', text: `· ${g.today} today` }) : null]
+  // One count per header in the provider's special group (Filed): its "· N today" alone, as the mock-up does ("Filed ·
+  // 12 today"); "FILED 1 · 1 TODAY" read as two counts of one thing (QA I4). Other groups keep their count.
+  const today = g.today !== undefined ? el('span', { class: 'today cc-muted', text: `· ${g.today} today` }) : null
+  const head = () => [el('span', { text: g.name }), g.special && today ? null : el('span', { class: 'cc-count', text: String(g.count) }), today]
   // Not judged yet is always open (viewModel): drawn as details it showed a chevron, a click shut it and the next
   // redraw sprang it open again. It is the style guide's header that never collapses instead.
   if (g.notJudged) {
