@@ -255,7 +255,7 @@ function rowEl(r, groupId) {
   if (m.meta || m.marks.length || m.reason) main.append(meta)
   if (!chatSummary) for (const s of summary) if (s) main.append(s)
   if (m.preview) main.append(el('span', { class: 'preview cc-muted', text: m.preview }))
-  // The placement provider's reason, one dim line.
+  // The placement provider's reason, a dim line (two at most; the hover keeps the whole text).
   if (m.why) main.append(el('span', { class: 'why', text: m.why, title: m.why }))
   if (m.labels.length || m.notes.length) {
     const labels = el('span', { class: 'labels' })

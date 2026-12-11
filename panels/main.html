@@ -69,8 +69,10 @@
       .inbox-row .orig { overflow: hidden; font-size: var(--cc-text-s); color: var(--cc-fg-subtle); text-overflow: ellipsis; white-space: nowrap; }
       .inbox-row .orig::before { content: '↳ '; }
       .inbox-row .labels { display: flex; flex-wrap: wrap; gap: var(--cc-space-1); margin-top: 2px; }
-      /* The placement provider's part: the reason as one dim line, the deadline beside the time, notes as chips. */
-      .inbox-row .why { overflow: hidden; font-size: var(--cc-text-s); color: var(--cc-fg-subtle); text-overflow: ellipsis; white-space: nowrap; }
+      /* The placement provider's part: the reason as a dim line (two at most), the deadline beside the time, notes as chips. */
+      /* Up to 2 lines (a reason runs to 20 words; one line cut most of them, and the hover with the rest is out of the
+         keyboard's reach). */
+      .inbox-row .why { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--cc-text-s); color: var(--cc-fg-subtle); }
       .inbox-row .undo-line { display: flex; gap: var(--cc-space-1); margin-top: var(--cc-space-1); }
       .inbox-row .undo-line button { height: 22px; padding: 0 var(--cc-space-2); font-size: var(--cc-text-s); }
       .inbox-row .due { flex: none; font-size: var(--cc-text-s); color: var(--cc-accent); }
