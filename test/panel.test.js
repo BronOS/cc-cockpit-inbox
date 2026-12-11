@@ -356,6 +356,18 @@ test('the components: the page uses the stylesheet classes and draws no control 
   assert.doesNotMatch(html, /!important/)
 })
 
+test('no form submits: the panel frame is sandboxed without allow-forms, so a submit never fires', () => {
+  // Wrong?'s Save as a case was a submit button: in the app Chromium blocked the submission before its event, so the
+  // click sent nothing and the form stayed open. Every send is a type="button" click.
+  const js = fs.readFileSync(path.join(__dirname, '..', 'panels', 'main.js'), 'utf8')
+  const code = js.replace(/\/\/.*$/gm, '')
+  assert.doesNotMatch(code, /el\('form'|createElement\('form'\)|'submit'|requestSubmit|\.submit\(/)
+  const html = fs.readFileSync(path.join(__dirname, '..', 'panels', 'main.html'), 'utf8').replace(/<!--[\s\S]*?-->/g, '')
+  assert.doesNotMatch(html, /<form\b|type="submit"/)
+  // Save as a case sends on its own click.
+  assert.match(code, /el\('button', \{ type: 'button', name: 'send',[^\n]*onclick: send \}, 'Save as a case'\)/)
+})
+
 test('redraws wait while a mouse button is down, then run once after the click', () => {
   let draws = 0
   const later = []

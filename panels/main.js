@@ -172,7 +172,10 @@ function wrongFormEl(r, groupId) {
   }
   keep()
   // The words are the approved mock-up's (wrong.html); what the form sends is the same one 'wrong' message.
-  const form = el('form', { class: 'wrong-form', 'aria-labelledby': 'wrong-title' }, el('div', { id: 'wrong-title', class: 'wrong-title', text: 'What should have happened?' }))
+  // Not a <form>: the panel frame is sandboxed without allow-forms, so a submit never fires (Chromium blocks it before
+  // the event and only logs "Blocked form submission"). Save as a case was a submit button and did nothing at all in
+  // the app, the form staying open with no notice and no message to the host. Its click sends instead.
+  const form = el('div', { class: 'wrong-form', role: 'form', 'aria-labelledby': 'wrong-title' }, el('div', { id: 'wrong-title', class: 'wrong-title', text: 'What should have happened?' }))
   // A click or a key in the form is the form's, never the row's (the row click opens the item).
   form.addEventListener('click', (ev) => ev.stopPropagation())
   // Esc anywhere in the form is Cancel (the page's key handler skips fields, so Esc in the note or the select did
@@ -181,13 +184,6 @@ function wrongFormEl(r, groupId) {
     if (ev.key !== 'Escape' || ev.altKey || ev.ctrlKey || ev.metaKey) return
     ev.preventDefault()
     ev.stopPropagation()
-    ui.wrong = null
-    render()
-    focusSel()
-  })
-  form.addEventListener('submit', (ev) => {
-    ev.preventDefault()
-    post('wrong', wrongMessage(f))
     ui.wrong = null
     render()
     focusSel()
@@ -230,7 +226,13 @@ function wrongFormEl(r, groupId) {
   // `inForm`), and without one the focus fell to the row on each state message or 15 s tick.
   const cancel = button('Cancel', () => { ui.wrong = null; render(); focusSel() }, 'Close without sending', 'cc-ghost')
   cancel.name = 'cancel'
-  form.append(el('div', { class: 'buttons' }, el('button', { type: 'submit', name: 'send', class: 'cc-primary', disabled: f.group ? undefined : true, 'aria-describedby': f.groups.length ? undefined : 'wrong-nogroups' }, 'Save as a case'), cancel))
+  const send = () => {
+    post('wrong', wrongMessage(f))
+    ui.wrong = null
+    render()
+    focusSel()
+  }
+  form.append(el('div', { class: 'buttons' }, el('button', { type: 'button', name: 'send', class: 'cc-primary', disabled: f.group ? undefined : true, 'aria-describedby': f.groups.length ? undefined : 'wrong-nogroups', onclick: send }, 'Save as a case'), cancel))
   return form
 }
 
