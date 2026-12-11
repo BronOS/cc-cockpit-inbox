@@ -325,7 +325,8 @@ interface Placement {
 4. The active provider's own annotations (if it also annotates) are not read, line or labels; another annotator's
    labels count, and its line shows only on a row with no summary.
 5. Done, snooze and undo stay Inbox's. Search also covers `summary` and `why`, in the owner's state only. After the
-   provider's first snapshot Inbox sends its memory (`full`), after that the changes: Done, snooze, undo, Back to
+   provider's first full set (its first snapshot, or a `sync`) and after every `sync` since (a provider sends one at
+   its start, so a reload gets it again) Inbox sends its memory (`full`), after that the changes: Done, snooze, undo, Back to
    Inbox, a done item back on a new rev (`none` at that rev). A failed call is logged at most once a minute and holds
    the changes for a minute; the next push carries them. Never a loop.
 6. Validation as for annotations: caps cut, a bad key, rev or state refused whole, unknown fields dropped, bidi and
@@ -346,15 +347,19 @@ interface Placement {
    `ctx.views.access(view)` both `owner`. The page sends two messages for them, `key` being Inbox's row key (never a
    ref the page builds):
    - `{ type: 'rowAction', key, action }`: a row action other than Wrong? (`undo` in v1);
-   - `{ type: 'wrong', key, group, actions, note, improve }`: the Wrong? form, `group` the provider group picked,
+   - `{ type: 'wrong', key, rev, group, actions, note, improve }`: the Wrong? form, `group` the provider group picked,
      `actions` the `wrongChoices` ids ticked, `note` the person's text, `improve` the "Improve with Claude" box.
+     `rev` is the version the row showed when the form opened (a placed row in the owner's state carries `rev`). It
+     is only a check: a form opened on another version (a reply came while it was open) is refused with a notice, and
+     the page closes the form itself once the row shows a newer one. The ref is still Inbox's own.
 
    Inbox turns them into `rowAction(ref, 'undo')` and `rowAction(ref, 'wrong', { group, actions, note, improve })`. The row must offer the action now (a judged placement at the current rev);
    Wrong?'s group must be one of the provider's, its actions all among the row's `wrongChoices`, its note is cut to
    500 with controls and bidi characters stripped. Anything else is dropped and logged by a fixed category.
 9. The `inbox` service: `groups()` is `[Not judged yet, …the provider's groups, Rest]`; the `new` event waits up
    to 20 s for a judged placement instead of a line, carries the summary as its line (else the annotator's), and a
-   row still unjudged then goes out in `_unjudged`.
+   row still unjudged then goes out in `_unjudged`. A `stale` placement (the old rev's verdict kept in place) is not
+   judged here: its row waits too, and if it goes out unjudged its line is the annotator's, never the old summary.
 
 ## Inbox's own memory: Done (7)
 
@@ -714,8 +719,10 @@ left for Oleg's review.
 - `dist/lib/placement.js`: the store over `ctx.services.use('inbox-placement')` (`poll`, `tick`, `snapshot`, `memory`
   paged by 1000, `rowAction`, generation-checked answers, the event buffer while a snapshot is pending).
 - `dist/host.js`: `build()` decides `placing` once and keeps Inbox's groups (`view.groups`) beside the provider's
-  (`view.placed`, `placedGroups`); `snapshot(…, mode)` is 0.5.0's builder for `null` and `guest`, `ownerRow` for
-  `owner`; `publishViews`; `pushMemory`; `placementAction` and `wrongData`; `notice(text, from)`.
+  (`view.placed`, `placedGroups`); `snapshot(…, mode)` is 0.5.0's builder for `null`, the same over `guestGroups`
+  (the sources' own items through `plainOf`, re-placed by the rules) for `guest`, `ownerRow` for `owner`;
+  `publishViews` (every post on an app with `ctx.views`, `perView`); `pushMemory`; `placementAction` and
+  `wrongData`; `notice(text, from)`.
 - `panels/rowlogic.js`: `rowModel(r, now, labels, placementLabel)` (`why`, `due`, `notes`, `rowActions`,
   `wrongChoices`, `notJudged`), `placementLine`, `wrongForm`, `wrongMessage`; the group model keeps `today`.
 - Not run in the app yet: the panel was checked by its unit tests only.

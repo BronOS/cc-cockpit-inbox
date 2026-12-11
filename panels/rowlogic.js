@@ -222,7 +222,9 @@ function wrongForm(state, row, groupId, draft = {}) {
   const choices = arr(row && row.wrongChoices)
     .filter((c) => c && typeof c.id === 'string')
     .map((c) => ({ id: c.id, label: str(c.label) || c.id, on: ticked.has(c.id) }))
-  return { key: row ? row.key : null, groups, group, choices, note: str(draft.note).slice(0, 500), improve: draft.improve === true }
+  // `rev`: the version the form was opened for (kept in the draft from its first draw), sent with the form.
+  const rev = str(draft.rev) || (row ? str(row.rev) : '')
+  return { key: row ? row.key : null, rev, groups, group, choices, note: str(draft.note).slice(0, 500), improve: draft.improve === true }
 }
 
 /**
@@ -241,7 +243,18 @@ function noteKind(text) {
 
 /** What the form sends: the host checks every field again against what it holds for the row. */
 function wrongMessage(form) {
-  return { type: 'wrong', key: form.key, group: form.group, actions: form.choices.filter((c) => c.on).map((c) => c.id), note: form.note, improve: form.improve }
+  return { type: 'wrong', key: form.key, rev: form.rev, group: form.group, actions: form.choices.filter((c) => c.on).map((c) => c.id), note: form.note, improve: form.improve }
+}
+
+/**
+ * Whether the open Wrong? form's row now shows another version of the item than the one the form was opened for (a
+ * new reply came): the form closes, since what the person entered judged the old one. False while the row is not
+ * drawn (a filter or a collapsed group) or the form has no version yet.
+ */
+function wrongStale(model, wrong) {
+  if (!wrong || !wrong.rev || !model) return false
+  for (const g of arr(model.groups)) for (const r of arr(g.rows)) if (r && r.key === wrong.key) return str(r.rev) !== wrong.rev
+  return false
 }
 
 /** The annotators' labels by plugin id, from the state's `annotators` (each sent once, not per row). */
@@ -518,6 +531,7 @@ if (typeof module !== 'undefined' && module.exports) {
     placementLine,
     wrongForm,
     wrongMessage,
+    wrongStale,
     noteKind,
     annotatorLabels,
     doneRowModel,

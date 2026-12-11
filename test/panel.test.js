@@ -513,8 +513,21 @@ test('the page draws a summary as the main text with a teal marker, the original
     assert.equal(g.group, 'act')
     assert.deepEqual(g.choices.map((c) => c.on), [false, true])
     assert.equal(g.note.length, 500)
-    assert.deepEqual(L.wrongMessage(g), { type: 'wrong', key: 'k1', group: 'act', actions: ['file'], note: 'x'.repeat(500), improve: true })
+    assert.deepEqual(L.wrongMessage(g), { type: 'wrong', key: 'k1', rev: '', group: 'act', actions: ['file'], note: 'x'.repeat(500), improve: true })
     assert.equal(L.wrongForm({}, row, 'act', {}).group, null, 'no provider groups in the state: nothing to send')
+    // The version: the row's at the first draw, then the draft's (a redraw on a newer row keeps the one it opened on).
+    assert.equal(L.wrongForm(state, { ...row, rev: 'r1' }, 'fyi', { key: 'k1' }).rev, 'r1')
+    assert.equal(L.wrongMessage(L.wrongForm(state, { ...row, rev: 'r2' }, 'fyi', { key: 'k1', rev: 'r1' })).rev, 'r1')
+  })
+
+  test('the Wrong? form closes when its row shows a newer version of the item', T, () => {
+    const model = (rev) => ({ groups: [{ rows: [{ key: 'k1', rev }] }, { rows: [{ key: 'k2', rev: 'x' }] }] })
+    assert.equal(L.wrongStale(model('r1'), { key: 'k1', rev: 'r1' }), false)
+    assert.equal(L.wrongStale(model('r2'), { key: 'k1', rev: 'r1' }), true, 'a reply came')
+    assert.equal(L.wrongStale(model(undefined), { key: 'k1', rev: 'r1' }), true, 'no version on the row now')
+    assert.equal(L.wrongStale(model('r2'), { key: 'k1' }), false, 'not drawn yet: no version to compare')
+    assert.equal(L.wrongStale({ groups: [] }, { key: 'k1', rev: 'r1' }), false, 'the row is not drawn (a filter): left to the key check')
+    assert.equal(L.wrongStale(model('r1'), null), false)
   })
 }
 

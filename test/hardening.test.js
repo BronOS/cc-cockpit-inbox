@@ -566,6 +566,9 @@ test('a feed event from a provider not yet joined during a failed read throws no
 
   test('placement active: the owner\'s row actions go with Inbox\'s own ref; Wrong? checked against the row; answers to the clicking view only', T, async () => {
     const { ctx, pl, inbox } = await PF.active({ items: [PF.item2('a1'), PF.item2('a2')], pl: sentPlacement(), views: { ...views, 'web:4': 'owner' } })
+    // A placed row says which version it shows (the Wrong? form checks it); a guest's rows never carry it.
+    assert.equal(PF.rowIn(PF.stateOf(ctx, 'desktop'), 'a1').rev, 'a1-r1')
+    assert.equal('rev' in PF.rowIn(PF.stateOf(ctx, 'web:1'), 'a1'), false)
     // The page's own id, rev or ref are never used: Inbox builds the ref from what it holds.
     await ctx.sendPanel({ type: 'rowAction', key: key('a1'), action: 'undo', rev: 'forged', ref: { source: 'x', id: 'y', rev: 'z' } }, OWNER)
     await PF.settle()
@@ -575,13 +578,16 @@ test('a feed event from a provider not yet joined during a failed read throws no
     await ctx.sendPanel({ type: 'rowAction', key: key('a1'), action: 'run' }, OWNER)
     // Wrong? with a group the provider does not have, an action the row does not offer, junk: refused.
     for (const bad of [{ group: 'nope' }, { group: 'now' }, { group: 'sentinel-fyi', actions: ['markRead'] }, { group: 'sentinel-fyi', actions: 'file' }, { group: 'sentinel-fyi', actions: Array(60).fill('file') }]) {
-      await ctx.sendPanel({ type: 'wrong', key: key('a1'), ...bad }, OWNER)
+      await ctx.sendPanel({ type: 'wrong', key: key('a1'), rev: 'a1-r1', ...bad }, OWNER)
     }
+    // A form opened on another version of the item (a reply came while it was open), or one that names none: refused.
+    await ctx.sendPanel({ type: 'wrong', key: key('a1'), rev: 'a1-r0', group: 'sentinel-fyi' }, OWNER)
+    await ctx.sendPanel({ type: 'wrong', key: key('a1'), group: 'sentinel-fyi' }, OWNER)
     await PF.settle()
     assert.equal(pl.count('rowAction'), 1)
     const RLO = String.fromCodePoint(0x202e)
     const note = `please ${RLO}file\nthis ${'n'.repeat(700)}`
-    await ctx.sendPanel({ type: 'wrong', key: key('a1'), group: 'sentinel-fyi', actions: ['file', 'not:markRead', 'file'], note, improve: true, extra: 'dropped' }, OWNER)
+    await ctx.sendPanel({ type: 'wrong', key: key('a1'), rev: 'a1-r1', group: 'sentinel-fyi', actions: ['file', 'not:markRead', 'file'], note, improve: true, extra: 'dropped' }, OWNER)
     await PF.settle()
     const [, ref, action, data] = pl.calls.filter((c) => c[0] === 'rowAction')[1]
     assert.deepEqual([ref, action], [{ source: 'bronos.mail', id: 'a1', rev: 'a1-r1' }, 'wrong'])
@@ -597,7 +603,8 @@ test('a feed event from a provider not yet joined during a failed read throws no
     await PF.settle()
     const notices = (v) => ctx.postsTo(v).filter((m) => m.type === 'notice').map((m) => m.text)
     assert.deepEqual(notices('web:4'), ['SENT undo failed: model down'])
-    assert.equal(notices('desktop').length, 7, 'its own refusals only')
+    assert.equal(notices('desktop').length, 9, 'its own refusals only')
+    assert.equal(notices('desktop').filter((t) => /changed while the Wrong\? form was open/.test(t)).length, 2)
     assert.deepEqual(notices('web:1'), [])
     assert.deepEqual(notices('web:2'), [])
     inbox.dispose()

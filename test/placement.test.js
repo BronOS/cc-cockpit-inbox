@@ -431,6 +431,28 @@ test('search in the owner\'s state covers the summary and why; a guest\'s does n
   inbox.dispose()
 })
 
+test('the inbox service while active: a stale placement (the old rev\'s verdict) is not judged: the row waits, never with the old summary', T, async () => {
+  const { ctx, clock, timers, inbox } = await active({ items: [] })
+  clock.t = NOW + MIN
+  ctx.emitFeed('bronos.mail', 'item', item2('s1', { time: NOW + MIN - 1000 }))
+  ctx.emitFeed('bronos.mail', 'item', item2('s2', { time: NOW + MIN - 1000 }))
+  ctx.emitPlacement('bronos.secretary', 'placement', P('s1', { state: 'stale', extra: { summary: 'OLD summary of the last message' } }))
+  ctx.emitPlacement('bronos.secretary', 'placement', P('s2', { state: 'stale', extra: { summary: 'OLD summary two' } }))
+  await settle()
+  assert.deepEqual(ctx.news(), [], 'a stale placement does not count as judged')
+  ctx.emitPlacement('bronos.secretary', 'placement', P('s1', { extra: { summary: 'the new message, judged' } }))
+  await settle()
+  assert.deepEqual(ctx.news().map((e) => [e.key.split(':')[1], e.line]), [['s1', 'the new message, judged']])
+  // Still stale after 20 s: it goes out, but its line is not the previous message's summary.
+  clock.t += 21000
+  timers.fire()
+  await settle()
+  const s2 = ctx.news().find((e) => e.key.split(':')[1] === 's2')
+  assert.ok(s2, 'it goes out after the wait')
+  assert.notEqual(s2.line, 'OLD summary two')
+  inbox.dispose()
+})
+
 test('the inbox service while active: a new row waits for a judged placement, its line is the summary; unjudged after 20 s goes out in Not judged yet', T, async () => {
   const { ctx, clock, timers, inbox } = await active({ items: [] })
   clock.t = NOW + MIN
