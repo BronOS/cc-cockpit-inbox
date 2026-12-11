@@ -160,7 +160,8 @@ function wrongFormEl(r, groupId) {
     ui.wrong = { key: f.key, group: f.group, actions: f.choices.filter((c) => c.on).map((c) => c.id), note: f.note, improve: f.improve }
   }
   keep()
-  const form = el('form', { class: 'wrong-form', 'aria-label': 'Wrong?' })
+  // The words are the approved mock-up's (wrong.html); what the form sends is the same one 'wrong' message.
+  const form = el('form', { class: 'wrong-form', 'aria-labelledby': 'wrong-title' }, el('div', { id: 'wrong-title', class: 'wrong-title', text: 'What should have happened?' }))
   // A click or a key in the form is the form's, never the row's (the row click opens the item).
   form.addEventListener('click', (ev) => ev.stopPropagation())
   // Esc anywhere in the form is Cancel (the page's key handler skips fields, so Esc in the note or the select did
@@ -180,17 +181,17 @@ function wrongFormEl(r, groupId) {
     render()
     focusSel()
   })
-  const select = el('select', { name: 'group', 'aria-label': 'It belongs in' })
+  const select = el('select', { name: 'group', 'aria-label': 'Right group' })
   for (const g of f.groups) select.append(el('option', { value: g.id, selected: g.id === f.group, text: g.now ? `${g.name} (now)` : g.name }))
   select.addEventListener('change', () => {
     f.group = select.value
     keep()
   })
-  form.append(el('label', { class: 'line' }, el('span', { text: 'It belongs in' }), select))
+  form.append(el('label', { class: 'line' }, el('span', { text: 'Right group' }), select))
   // With no groups from the provider the select is empty and Send stays off: say why, and tie it to Send.
   if (!f.groups.length) form.append(el('p', { id: 'wrong-nogroups', class: 'wrong-help', text: `${placementName || 'The sorter'} has no groups to choose from: check its instructions.` }))
   if (f.choices.length) {
-    const box = el('fieldset', { class: 'choices' }, el('legend', { class: 'cc-muted', text: 'Wrong actions' }))
+    const box = el('fieldset', { class: 'choices' }, el('legend', { class: 'cc-muted', text: 'Actions' }))
     for (const c of f.choices) {
       const cb = el('input', { type: 'checkbox', name: `c:${c.id}`, checked: c.on })
       cb.addEventListener('change', () => {
@@ -213,12 +214,12 @@ function wrongFormEl(r, groupId) {
     f.improve = improve.checked
     keep()
   })
-  form.append(el('label', { class: 'check' }, improve, 'Improve the instructions from this'))
+  form.append(el('label', { class: 'check' }, improve, 'Improve with Claude'))
   // Both buttons carry a name: a redraw puts the focus back on the form's control with the same name (render's
   // `inForm`), and without one the focus fell to the row on each state message or 15 s tick.
   const cancel = button('Cancel', () => { ui.wrong = null; render(); focusSel() }, 'Close without sending', 'cc-ghost')
   cancel.name = 'cancel'
-  form.append(el('div', { class: 'buttons' }, el('button', { type: 'submit', name: 'send', class: 'cc-primary', disabled: f.group ? undefined : true, 'aria-describedby': f.groups.length ? undefined : 'wrong-nogroups' }, 'Send'), cancel))
+  form.append(el('div', { class: 'buttons' }, el('button', { type: 'submit', name: 'send', class: 'cc-primary', disabled: f.group ? undefined : true, 'aria-describedby': f.groups.length ? undefined : 'wrong-nogroups' }, 'Save as a case'), cancel))
   return form
 }
 
