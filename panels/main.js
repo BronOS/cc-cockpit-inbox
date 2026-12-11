@@ -212,7 +212,11 @@ function wrongFormEl(r, groupId) {
     keep()
   })
   form.append(el('label', { class: 'check' }, improve, 'Improve the instructions from this'))
-  form.append(el('div', { class: 'buttons' }, el('button', { type: 'submit', class: 'cc-primary', disabled: f.group ? undefined : true }, 'Send'), button('Cancel', () => { ui.wrong = null; render(); focusSel() }, 'Close without sending', 'cc-ghost')))
+  // Both buttons carry a name: a redraw puts the focus back on the form's control with the same name (render's
+  // `inForm`), and without one the focus fell to the row on each state message or 15 s tick.
+  const cancel = button('Cancel', () => { ui.wrong = null; render(); focusSel() }, 'Close without sending', 'cc-ghost')
+  cancel.name = 'cancel'
+  form.append(el('div', { class: 'buttons' }, el('button', { type: 'submit', name: 'send', class: 'cc-primary', disabled: f.group ? undefined : true }, 'Send'), cancel))
   return form
 }
 
