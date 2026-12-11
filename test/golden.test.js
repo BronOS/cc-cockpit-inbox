@@ -2,7 +2,9 @@
 // Inbox with no placement provider in force posts exactly what 0.5.0 posted (docs/design-v2.md "The placement
 // contract": not active means 0.5.0 exactly). test/fixtures/golden-0.5.0.json was recorded by running
 // test/golden-scenario.js on Inbox 0.5.0 itself; every case here runs the same scenario on today's code and wants
-// the same bytes, and every post broadcast (no `{ view }`: per-view posts are for an active provider only).
+// the same bytes: every post broadcast on an app without `ctx.views`; with it, the owner's desktop page gets those bytes
+// and every post goes per view, a guest's state with no annotator's line, labels or list (a guest never sees an
+// annotator's summary of a private item, provider active or not).
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -29,9 +31,21 @@ const twoViews = (ctx) => {
 }
 
 async function same(ctxOpts, prepare) {
-  const { record, postOpts } = await runScenario(ctxOpts, prepare)
+  const { record, postOpts, guestPosts } = await runScenario(ctxOpts, prepare)
   assert.deepEqual(record, FIXTURE)
-  assert.ok(postOpts.every((o) => o === null), 'every post goes to every view')
+  if (!ctxOpts.views) {
+    assert.ok(postOpts.every((o) => o === null), 'every post goes to every view')
+    return record
+  }
+  assert.ok(postOpts.every((o) => o !== null && typeof o.view === 'string'), 'never a broadcast')
+  const states = guestPosts.filter((m) => m.type === 'state')
+  assert.ok(states.length > 0, 'the guest gets states')
+  const text = JSON.stringify(guestPosts)
+  // The scenario's annotator gives m1 a line and the label needs-reply, and c3 a line.
+  for (const s of ['Ann asks to move the deploy window.', 'Ann asks a fresh question.', 'needs-reply', '"line"', '"lineBy"']) assert.ok(!text.includes(s), `a guest got ${s}`)
+  assert.ok(states.every((m) => m.annotators.length === 0), 'no annotators list')
+  // The owner's own page did get them (the scenario is not empty of annotations).
+  assert.ok(JSON.stringify(record.posts).includes('Ann asks to move the deploy window.'))
   return record
 }
 
@@ -40,7 +54,7 @@ test('no placement provider and no new API: the posted state is 0.5.0 byte for b
   assert.equal(JSON.stringify(record, null, 1) + '\n', fs.readFileSync(path.join(__dirname, 'fixtures', 'golden-0.5.0.json'), 'utf8'))
 })
 
-test('an app with ctx.views but no services.provider: 0.5.0, one broadcast post with two views open', T, async () => {
+test('an app with ctx.views but no services.provider: 0.5.0 for the owner, per view, the guest without annotations', T, async () => {
   await same({ views: true }, twoViews)
 })
 

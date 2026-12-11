@@ -255,19 +255,38 @@ function createInbox(ctx, opts = {}) {
     ctx.log.warn(`annotations: ${why(e)}; the rows show the sources' previews only`)
   }
 
-  // The placement provider (lib/placement.js): only on an app with `services.provider` (the pick is read with it)
-  // and `ctx.views` (the per-view posts that keep a provider's fields from guests): on any other app Inbox is 0.5.0 exactly.
-  // `views` is every view a page of ours is open in, with main's word for who is behind it; a view not in it
-  // gets no post while a provider is active.
-  const canPlace =
-    typeof ctx.services.provider === 'function' &&
-    typeof ctx.services.use === 'function' &&
-    typeof ctx.views === 'object' &&
-    ctx.views !== null &&
-    typeof ctx.views.access === 'function' &&
-    typeof ctx.views.onChange === 'function'
-  let placement = null
+  // Views (`ctx.views`, guests): with it, every state goes per view, never a broadcast, the owner's to an owner view
+  // and a guest-safe one to a read or write guest's, provider active or not. Annotators are model summaries of private
+  // items (Secretary's are; the placement provider may be an annotator while it is not active: its instructions do not
+  // parse, no pick among two, another one picked), and a plugin cannot list who provides `inbox-placement`, so a guest
+  // gets no annotator's line, labels or list at all (fail closed). `views` is every view a page of ours is open in,
+  // with main's word for who is behind it; a view not in it gets nothing. Owner views get exactly what they got before.
+  const hasViews = typeof ctx.views === 'object' && ctx.views !== null && typeof ctx.views.access === 'function' && typeof ctx.views.onChange === 'function'
   const views = new Map()
+  // false: no ctx.views (0.5.0's broadcast), 'views': per view, 'blind': ctx.views exists but its subscription threw,
+  // so the views are unknown: one broadcast of the guest-safe state (no annotator text for anyone, the owner included).
+  let perView = false
+  if (hasViews) {
+    try {
+      disposers.push(
+        ctx.views.onChange(({ view: v, access } = {}) => {
+          if (typeof v !== 'string') return
+          if (access === 'owner' || access === 'read' || access === 'write') views.set(v, access)
+          else views.delete(v)
+          schedulePublish()
+        })
+      )
+      perView = 'views'
+    } catch (e) {
+      views.clear()
+      perView = 'blind'
+      ctx.log.warn(`views: ${why(e)}; every view gets the state without annotations`)
+    }
+  }
+  // The placement provider (lib/placement.js): only on an app with `services.provider` (the pick is read with it)
+  // and per-view posts (the ones that keep a provider's fields from guests): on any other app Inbox places as 0.5.0.
+  const canPlace = typeof ctx.services.provider === 'function' && typeof ctx.services.use === 'function' && perView === 'views'
+  let placement = null
   if (canPlace) {
     try {
       placement = createPlacement(ctx.services, {
@@ -285,18 +304,9 @@ function createInbox(ctx, opts = {}) {
         onLoaded: () => void pushMemory(true),
       })
       placement.start()
-      disposers.push(
-        ctx.views.onChange(({ view: v, access } = {}) => {
-          if (typeof v !== 'string') return
-          if (access === 'owner' || access === 'read' || access === 'write') views.set(v, access)
-          else views.delete(v)
-          if (view.active) schedulePublish()
-        })
-      )
     } catch (e) {
       if (placement) placement.dispose()
       placement = null
-      views.clear()
       ctx.log.warn(`placement: ${why(e)}; rows are placed by the rules only`)
     }
   }
@@ -326,6 +336,10 @@ function createInbox(ctx, opts = {}) {
    * never changed, so rules on them, search over them and Jev's cache (title + preview) are as before.
    */
   const merges = new WeakMap()
+  /** merged item -> the source's own item: a guest's state is drawn from it (no annotator's line or labels). */
+  const rawOf = new WeakMap()
+  /** The item as its source gave it, for a guest's state. */
+  const plainOf = (item) => rawOf.get(item) || item
   function mergedOf(key, raw) {
     const anns = annotations ? annotations.at(key) : []
     let line = null
@@ -352,6 +366,7 @@ function createInbox(ctx, opts = {}) {
     if (memo && memo.sig === sig) return memo
     const m = { sig, raw, lsig, item: { ...raw, labels, ...(line ? { line, lineBy } : {}) } }
     merges.set(raw, m)
+    rawOf.set(m.item, raw)
     return m
   }
 
@@ -572,7 +587,10 @@ function createInbox(ctx, opts = {}) {
   function searchOut(t, fit, mode) {
     if (!query) return null
     if (mode === 'owner') return ownerSearchOut(t, fit)
-    const hits = search(query, [...view.live.values()], state.doneList(view.live))
+    // A guest's search runs over the sources' own items: a hit on an annotator's line would tell what it says.
+    const guest = mode === 'guest'
+    const items = [...view.live.values()]
+    const hits = search(query, guest ? items.map(plainOf) : items, state.doneList(view.live))
     const groups = view.groups.map((g) => ({ id: g.id, name: g.name, rows: [] }))
     const at = new Map(groups.map((g) => [g.id, g]))
     const o = { now: t, kindOf: (id) => descOf(id).kind, jevAnswer: jev.cachedAnswer }
@@ -583,8 +601,9 @@ function createInbox(ctx, opts = {}) {
         done.push({ key, source: h.pluginId, id: h.id, title: h.title, done: true })
         continue
       }
-      const p = placed.get(key)
-      // A hidden item has no placement (Jev is never asked for it): placed here from cached answers only.
+      // A guest's hit is placed again over the source's own item (guestGroups); a hidden item has no placement (Jev is
+      // never asked for it): placed here from cached answers only.
+      const p = guest ? null : placed.get(key)
       const placement = p ? p.placement : placeItem(settings, h.item, o)
       const hidden = state.status(h.item, t).hidden
       ;(at.get(placement.group) || at.get(REST)).rows.push({ key, item: h.item, placement, done: h.done, snoozed: hidden && !h.done })
@@ -599,6 +618,26 @@ function createInbox(ctx, opts = {}) {
   }
 
   /**
+   * Inbox's own groups for a guest's state: every visible row placed again by the rules over the source's own item, so
+   * no annotator's label moves it (a label rule's group or reason would tell what the annotator said), from cached Jev
+   * answers only (a guest's state never asks Jev). A row no annotator touched keeps its placement.
+   */
+  function guestGroups(t) {
+    const o = { now: t, kindOf: (id) => (view.descs.get(id) || {}).kind, jevAnswer: jev.cachedAnswer }
+    const groups = view.groups.map((g) => ({ ...g, rows: [] }))
+    const at = new Map(groups.map((g) => [g.id, g]))
+    for (const g of view.groups) {
+      for (const r of g.rows) {
+        const item = plainOf(r.item)
+        const placement = item === r.item ? r.placement : placeItem(settings, item, o)
+        ;(at.get(placement.group) || at.get(REST)).rows.push({ ...r, item, placement })
+      }
+    }
+    for (const g of groups) g.rows.sort(byTime)
+    return groups
+  }
+
+  /**
    * The panel's whole state: groups, source lines, Done view, search, undo. `fit` caps rows per
    * group and preview length (publish() lowers them when the message would pass the post limit);
    * `limited` is the panel's line saying so.
@@ -608,7 +647,9 @@ function createInbox(ctx, opts = {}) {
     // fields) or 'guest' (rule 7: Inbox's own groups and rules, built by the same code as 0.5.0's state, so no
     // field of the provider's can be in it).
     const owner = mode === 'owner'
-    const src = owner ? view.placed : view.groups
+    // A guest's state carries no annotator's line, labels or list (see `views`): rows from the source's own items.
+    const guest = mode === 'guest'
+    const src = owner ? view.placed : guest ? guestGroups(t) : view.groups
     const groups = src.map((g) => ({
       id: g.id,
       name: g.name,
@@ -619,7 +660,7 @@ function createInbox(ctx, opts = {}) {
       ...(owner && g.notJudged ? { notJudged: true } : {}),
       count: g.rows.length,
       unread: g.rows.filter((r) => isUnread(r.item)).length,
-      rows: g.rows.slice(0, fit.rows).map((r) => (owner ? ownerRow(r, g.id, fit, { back: r.back }) : rowOut(r.key, r.item, { reason: r.placement.reason, jev: r.placement.jev, back: r.back }, fit))),
+      rows: g.rows.slice(0, fit.rows).map((r) => (owner ? ownerRow(r, g.id, fit, { back: r.back }) : rowOut(r.key, guest ? plainOf(r.item) : r.item, { reason: r.placement.reason, jev: r.placement.jev, back: r.back }, fit))),
     }))
     const shownBy = new Map()
     for (const g of src) for (const r of g.rows) shownBy.set(r.item.source, (shownBy.get(r.item.source) || 0) + 1)
@@ -652,7 +693,7 @@ function createInbox(ctx, opts = {}) {
       undo: lastUndo && t < lastUndo.until ? { label: lastUndo.label, until: lastUndo.until } : null,
       agenda: settings.agenda,
       // Rule 4: an active provider that also annotates is not listed (its annotations are not read).
-      annotators: annotations ? annotations.list().filter((a) => !(view.active && a.pluginId === placement.pluginId())).map((a) => ({ pluginId: a.pluginId, label: a.label })) : [],
+      annotators: annotations && !guest ? annotations.list().filter((a) => !(view.active && a.pluginId === placement.pluginId())).map((a) => ({ pluginId: a.pluginId, label: a.label })) : [],
       groupsOpen: owner ? openOf(storedOpen, view.placed.map((g) => g.id)) : openOf(groupsOpen),
       limited,
       // The provider's name and status line: the owner's state only (the in-page chip, never the panel header).
@@ -724,10 +765,10 @@ function createInbox(ctx, opts = {}) {
     build(t)
     announceNew(t)
     header()
-    if (view.active) publishViews(t)
+    if (perView === 'views') publishViews(t)
     else {
       try {
-        const s = fittedSnapshot(t)
+        const s = fittedSnapshot(t, perView === 'blind' ? 'guest' : null)
         if (s) ctx.panels.post(PANEL, s)
         else {
           ctx.log.error('post: the panel state passes the post limit even cut down')
@@ -754,14 +795,15 @@ function createInbox(ctx, opts = {}) {
   }
 
   /**
-   * While a provider is active (rule 7, fail closed): one post per view known to `ctx.views`, the owner's state to
-   * an owner view and the stripped state to a read or write guest's; never a broadcast, so a view Inbox does not
-   * know gets nothing. Each state is built once.
+   * With `ctx.views` (rule 7, fail closed), provider active or not: one post per view known to `ctx.views`, the owner's
+   * state to an owner view (0.5.0's while no provider is active) and the guest state to a read or write guest's
+   * (Inbox's own groups and rules, no provider field, no annotator's line, labels or list); never a broadcast, so a
+   * view Inbox does not know gets nothing. Each state is built once.
    */
   function publishViews(t) {
     const states = new Map()
     for (const [v, access] of views) {
-      const mode = access === 'owner' ? 'owner' : 'guest'
+      const mode = access !== 'owner' ? 'guest' : view.active ? 'owner' : null
       try {
         if (!states.has(mode)) states.set(mode, fittedSnapshot(t, mode))
         const s = states.get(mode)
@@ -1114,12 +1156,12 @@ function createInbox(ctx, opts = {}) {
   }
 
   /**
-   * A notice. With no provider active: every view, as 0.5.0. While one is (rule 7): the clicking view only (`from`),
-   * and a notice no click asked for to every view Inbox knows; never a broadcast.
+   * A notice. With no `ctx.views`: every view, as 0.5.0. With it (rule 7): the clicking view only (`from`), and a
+   * notice no click asked for to every view Inbox knows; never a broadcast.
    */
   function notice(text, from) {
     try {
-      if (!view.active) ctx.panels.post(PANEL, { type: 'notice', text })
+      if (perView !== 'views') ctx.panels.post(PANEL, { type: 'notice', text })
       else if (isObj(from) && typeof from.view === 'string') {
         if (views.has(from.view)) ctx.panels.post(PANEL, { type: 'notice', text }, { view: from.view })
       } else for (const v of views.keys()) ctx.panels.post(PANEL, { type: 'notice', text }, { view: v })

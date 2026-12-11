@@ -190,9 +190,10 @@ buttons: Wrong? opens a small form under the row (where it belongs, which of its
 whether to improve its instructions from this). Its status ("on · 2 would-do") is a line at the top of the panel.
 
 Done, snooze and undo stay Inbox's, and Inbox tells the provider about them. Guests see none of it: a read or
-write guest's panel is placed by your rules, as without the plugin, and only your own views can send Undo or
-Wrong?. With no provider picked, on an older app (no `ctx.views` or `services.provider`), or with a provider that
-has no groups, Inbox is exactly as in 0.5.0. The settings page lists the provider and how it is doing; `ccc inbox`
+write guest's panel is placed by your rules over the sources' own items, as without the plugin, and only your own
+views can send Undo or Wrong?. A guest never gets an annotator's summary or labels either, with a provider picked or
+not, since they describe your private items. With no provider picked, on an older app (no `ctx.views` or
+`services.provider`), or with a provider that has no groups, your own view is exactly as in 0.5.0. The settings page lists the provider and how it is doing; `ccc inbox`
 shows a placed row's summary and who placed it. The contract is in [docs/design-v2.md](docs/design-v2.md) ("The
 placement contract").
 
