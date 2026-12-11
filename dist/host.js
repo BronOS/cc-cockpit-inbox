@@ -860,7 +860,11 @@ function createInbox(ctx, opts = {}) {
       for (const g of shownGroups()) {
         for (const r of g.rows) {
           shown.add(r.key)
-          const placed = view.active ? { unjudged: !r.pl, line: r.pl ? r.pl.summary || null : r.item.line || null } : {}
+          // A stale placement is the old rev's verdict kept in place while the new one is judged: its summary is the
+          // previous message's, so the row waits as an unjudged one does, and if it goes out unjudged its line is the
+          // annotator's, never that summary.
+          const judged = r.pl && r.pl.state === 'judged' ? r.pl : null
+          const placed = view.active ? { unjudged: !judged, line: judged ? judged.summary || null : r.item.line || null } : {}
           rows.push({ item: r.item, group: g.id, groupName: g.name, jevPending: r.placement.jev === 'pending', ...placed })
         }
       }

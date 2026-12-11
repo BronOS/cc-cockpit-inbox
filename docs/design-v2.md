@@ -358,7 +358,8 @@ interface Placement {
    500 with controls and bidi characters stripped. Anything else is dropped and logged by a fixed category.
 9. The `inbox` service: `groups()` is `[Not judged yet, …the provider's groups, Rest]`; the `new` event waits up
    to 20 s for a judged placement instead of a line, carries the summary as its line (else the annotator's), and a
-   row still unjudged then goes out in `_unjudged`.
+   row still unjudged then goes out in `_unjudged`. A `stale` placement (the old rev's verdict kept in place) is not
+   judged here: its row waits too, and if it goes out unjudged its line is the annotator's, never the old summary.
 
 ## Inbox's own memory: Done (7)
 
