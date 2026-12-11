@@ -340,7 +340,7 @@ interface Placement {
    ref the page builds):
    - `{ type: 'rowAction', key, action }`: a row action other than Wrong? (`undo` in v1);
    - `{ type: 'wrong', key, group, actions, note, improve }`: the Wrong? form, `group` the provider group picked,
-     `actions` the `wrongChoices` ids ticked, `note` the person's text, `improve` the "Improve the instructions" box.
+     `actions` the `wrongChoices` ids ticked, `note` the person's text, `improve` the "Improve with Claude" box.
 
    Inbox turns them into `rowAction(ref, 'undo')` and `rowAction(ref, 'wrong', { group, actions, note, improve })`. The row must offer the action now (a judged placement at the current rev);
    Wrong?'s group must be one of the provider's, its actions all among the row's `wrongChoices`, its note is cut to
