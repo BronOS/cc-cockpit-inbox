@@ -214,7 +214,8 @@ function placementLine(state) {
 function wrongForm(state, row, groupId, draft = {}) {
   const groups = arr(state && state.placement && state.placement.groups)
     .filter((g) => g && typeof g.id === 'string')
-    .map((g) => ({ id: g.id, name: str(g.name) || g.id }))
+    // `now` marks the row's own group: Send without a change records "it belongs where it is", so the select says so.
+    .map((g) => ({ id: g.id, name: str(g.name) || g.id, now: g.id === groupId }))
   const has = (id) => groups.some((g) => g.id === id)
   const group = has(draft.group) ? draft.group : has(groupId) ? groupId : groups.length ? groups[0].id : null
   const ticked = new Set(arr(draft.actions))
@@ -222,6 +223,20 @@ function wrongForm(state, row, groupId, draft = {}) {
     .filter((c) => c && typeof c.id === 'string')
     .map((c) => ({ id: c.id, label: str(c.label) || c.id, on: ticked.has(c.id) }))
   return { key: row ? row.key : null, groups, group, choices, note: str(draft.note).slice(0, 500), improve: draft.improve === true }
+}
+
+/**
+ * A note chip's kind, read from the note's own words (Secretary's gates.js writes them: "would file", "would start
+ * <playbook>", "would mark read", "not allowed: <label>", "cap reached", "not run", "model answer unusable"). Each kind
+ * gets its own colour; any other text, from this provider or another, stays a plain chip.
+ */
+function noteKind(text) {
+  const t = str(text).toLowerCase()
+  if (t.startsWith('would start ')) return 'start'
+  if (t.startsWith('would ')) return 'would'
+  if (t.startsWith('not allowed')) return 'refused'
+  if (t.startsWith('cap reached')) return 'cap'
+  return 'plain'
 }
 
 /** What the form sends: the host checks every field again against what it holds for the row. */
@@ -503,6 +518,7 @@ if (typeof module !== 'undefined' && module.exports) {
     placementLine,
     wrongForm,
     wrongMessage,
+    noteKind,
     annotatorLabels,
     doneRowModel,
     sourceLine,

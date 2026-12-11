@@ -163,6 +163,16 @@ function wrongFormEl(r, groupId) {
   const form = el('form', { class: 'wrong-form', 'aria-label': 'Wrong?' })
   // A click or a key in the form is the form's, never the row's (the row click opens the item).
   form.addEventListener('click', (ev) => ev.stopPropagation())
+  // Esc anywhere in the form is Cancel (the page's key handler skips fields, so Esc in the note or the select did
+  // nothing), and the keyboard goes back to the row.
+  form.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape' || ev.altKey || ev.ctrlKey || ev.metaKey) return
+    ev.preventDefault()
+    ev.stopPropagation()
+    ui.wrong = null
+    render()
+    focusSel()
+  })
   form.addEventListener('submit', (ev) => {
     ev.preventDefault()
     post('wrong', wrongMessage(f))
@@ -171,12 +181,14 @@ function wrongFormEl(r, groupId) {
     focusSel()
   })
   const select = el('select', { name: 'group', 'aria-label': 'It belongs in' })
-  for (const g of f.groups) select.append(el('option', { value: g.id, selected: g.id === f.group, text: g.name }))
+  for (const g of f.groups) select.append(el('option', { value: g.id, selected: g.id === f.group, text: g.now ? `${g.name} (now)` : g.name }))
   select.addEventListener('change', () => {
     f.group = select.value
     keep()
   })
   form.append(el('label', { class: 'line' }, el('span', { text: 'It belongs in' }), select))
+  // With no groups from the provider the select is empty and Send stays off: say why, and tie it to Send.
+  if (!f.groups.length) form.append(el('p', { id: 'wrong-nogroups', class: 'wrong-help', text: `${placementName || 'The sorter'} has no groups to choose from: check its instructions.` }))
   if (f.choices.length) {
     const box = el('fieldset', { class: 'choices' }, el('legend', { class: 'cc-muted', text: 'Wrong actions' }))
     for (const c of f.choices) {
@@ -202,8 +214,22 @@ function wrongFormEl(r, groupId) {
     keep()
   })
   form.append(el('label', { class: 'check' }, improve, 'Improve the instructions from this'))
-  form.append(el('div', { class: 'buttons' }, el('button', { type: 'submit', class: 'cc-primary', disabled: f.group ? undefined : true }, 'Send'), button('Cancel', () => { ui.wrong = null; render(); focusSel() }, 'Close without sending', 'cc-ghost')))
+  // Both buttons carry a name: a redraw puts the focus back on the form's control with the same name (render's
+  // `inForm`), and without one the focus fell to the row on each state message or 15 s tick.
+  const cancel = button('Cancel', () => { ui.wrong = null; render(); focusSel() }, 'Close without sending', 'cc-ghost')
+  cancel.name = 'cancel'
+  form.append(el('div', { class: 'buttons' }, el('button', { type: 'submit', name: 'send', class: 'cc-primary', disabled: f.group ? undefined : true, 'aria-describedby': f.groups.length ? undefined : 'wrong-nogroups' }, 'Send'), cancel))
   return form
+}
+
+/** Wrong? opens the row's form with the keyboard in it (its group select), or closes it and goes back to the row. */
+function toggleWrong(key) {
+  ui.sel = key
+  ui.wrong = ui.wrong && ui.wrong.key === key ? null : { key }
+  render()
+  const first = ui.wrong && document.querySelector('.wrong-form select, .wrong-form input, .wrong-form textarea')
+  if (first) first.focus({ preventScroll: true })
+  else focusSel()
 }
 
 function rowEl(r, groupId) {
@@ -233,7 +259,7 @@ function rowEl(r, groupId) {
   if (m.why) main.append(el('span', { class: 'why', text: m.why, title: m.why }))
   if (m.labels.length || m.notes.length) {
     const labels = el('span', { class: 'labels' })
-    for (const n of m.notes) labels.append(el('span', { class: 'cc-chip note', text: n }))
+    for (const n of m.notes) labels.append(el('span', { class: `cc-chip note note-${noteKind(n)}`, text: n }))
     for (const l of m.labels) labels.append(el('span', { class: 'cc-chip', text: l }))
     main.append(labels)
   }
@@ -242,7 +268,7 @@ function rowEl(r, groupId) {
     const acts = el('span', { class: 'cc-row-actions' })
     for (const a of m.rowActions) {
       if (a.id === 'undo') acts.append(button(a.label, () => post('rowAction', { key: m.key, action: 'undo' }), `${a.label}: take back what ${placementName || 'it'} did`))
-      else acts.append(button(a.label, () => { ui.sel = m.key; ui.wrong = ui.wrong && ui.wrong.key === m.key ? null : { key: m.key }; render() }, 'Say where it belongs and what was wrong'))
+      else acts.append(button(a.label, () => toggleWrong(m.key), 'Say where it belongs and what was wrong'))
     }
     for (const a of m.actions) {
       if (a.own && a.id === 'done') acts.append(button('Done', () => done(m.key), 'Done (e): hidden until something new happens in it'))
@@ -252,9 +278,12 @@ function rowEl(r, groupId) {
     li.append(acts)
   }
   if (ui.menu === m.key) li.append(snoozeMenu(m.key))
-  if (ui.wrong && ui.wrong.key === m.key && m.rowActions.some((a) => a.id === 'wrong')) li.append(wrongFormEl(r, groupId))
   onRowClick(li, m.key, m.canOpen)
-  return li
+  // The open Wrong? form goes in a list item of its own under the row, at the list's full width: inside the row (a
+  // flex line that does not wrap) it became a narrow third column beside the badge and the text, under the row's
+  // action strip.
+  if (ui.wrong && ui.wrong.key === m.key && m.rowActions.some((a) => a.id === 'wrong')) return [li, el('li', { class: 'wrong-item' }, wrongFormEl(r, groupId))]
+  return [li]
 }
 
 function doneRowEl(e) {
@@ -269,8 +298,19 @@ function doneRowEl(e) {
 }
 
 function groupEl(g) {
+  const head = () => [el('span', { text: g.name }), el('span', { class: 'cc-count', text: String(g.count) }), g.today !== undefined ? el('span', { class: 'today cc-muted', text: `· ${g.today} today` }) : null]
+  // Not judged yet is always open (viewModel): drawn as details it showed a chevron, a click shut it and the next
+  // redraw sprang it open again. It is the style guide's header that never collapses instead.
+  if (g.notJudged) {
+    const box = el('div', { class: 'cc-group', 'data-group': g.id }, el('div', { class: 'cc-group-title', 'data-group': g.id }, ...head()))
+    const list = el('ul', { class: 'cc-list', 'aria-label': g.name })
+    for (const r of g.rows) list.append(...rowEl(r, g.id))
+    box.append(list)
+    if (g.more > 0) box.append(el('div', { class: 'more cc-muted', text: `${g.more} more not shown: search or narrow by source` }))
+    return box
+  }
   const d = el('details', { class: 'cc-group', open: g.open, 'data-group': g.id },
-    el('summary', { class: 'cc-group-title', 'data-group': g.id }, el('span', { text: g.name }), el('span', { class: 'cc-count', text: String(g.count) }), g.today !== undefined ? el('span', { class: 'today cc-muted', text: `· ${g.today} today` }) : null))
+    el('summary', { class: 'cc-group-title', 'data-group': g.id }, ...head()))
   // Setting `open` while building fires a `toggle` too: only a change from what was drawn is the person's.
   d.addEventListener('toggle', () => {
     if (d.open === g.open) return
@@ -282,7 +322,7 @@ function groupEl(g) {
     render()
   })
   const ul = el('ul', { class: 'cc-list', 'aria-label': g.name })
-  for (const r of g.rows) ul.append(rowEl(r, g.id))
+  for (const r of g.rows) ul.append(...rowEl(r, g.id))
   d.append(ul)
   if (g.more > 0) d.append(el('div', { class: 'more cc-muted', text: `${g.more} more not shown: search or narrow by source` }))
   return d
@@ -340,6 +380,12 @@ function render() {
   toast.textContent = ''
   notice.textContent = ''
   if (ui.notice) notice.append(el('div', { class: 'cc-error-line', role: 'alert', text: ui.notice }))
+  // The placement provider's status (the owner's state only: a guest's has none), in the page, never the header. Its
+  // node stays; the text is written only when it changed, so a screen reader hears a change once.
+  const pline = state && !state.fatal ? placementLine(state) : ''
+  const pnode = $('placementLine')
+  if (pnode.textContent !== pline) pnode.textContent = pline
+  pnode.hidden = !pline
   if (!state) {
     body.append(emptyEl('loading'))
     return
@@ -362,9 +408,6 @@ function render() {
   if (ui.wrong && !keys.includes(ui.wrong.key)) ui.wrong = null
 
   renderChips()
-  // The placement provider's status (the owner's state only: a guest's has none), in the page, never the header.
-  const pline = placementLine(state)
-  if (pline) lines.append(el('div', { class: 'placement-line cc-muted', role: 'status', text: pline }))
   for (const line of sourceLines(state, ui.filter)) lines.append(el('div', { class: 'cc-error-line', text: line }))
 
   if (model.kind === 'search') {
