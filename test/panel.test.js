@@ -513,7 +513,7 @@ test('the page draws a summary as the main text with a teal marker, the original
     assert.equal(g.group, 'act')
     assert.deepEqual(g.choices.map((c) => c.on), [false, true])
     assert.equal(g.note.length, 500)
-    assert.deepEqual(L.wrongMessage(g), { type: 'wrong', key: 'k1', rev: '', group: 'act', actions: ['file'], note: 'x'.repeat(500), improve: true })
+    assert.deepEqual(L.wrongMessage(g), { type: 'wrong', key: 'k1', rev: '', stale: false, group: 'act', actions: ['file'], note: 'x'.repeat(500), improve: true })
     assert.equal(L.wrongForm({}, row, 'act', {}).group, null, 'no provider groups in the state: nothing to send')
     // The version: the row's at the first draw, then the draft's (a redraw on a newer row keeps the one it opened on).
     assert.equal(L.wrongForm(state, { ...row, rev: 'r1' }, 'fyi', { key: 'k1' }).rev, 'r1')
@@ -528,6 +528,14 @@ test('the page draws a summary as the main text with a teal marker, the original
     assert.equal(L.wrongStale(model('r2'), { key: 'k1' }), false, 'not drawn yet: no version to compare')
     assert.equal(L.wrongStale({ groups: [] }, { key: 'k1', rev: 'r1' }), false, 'the row is not drawn (a filter): left to the key check')
     assert.equal(L.wrongStale(model('r1'), null), false)
+    // Opened on the old rev's stand-in verdict (stale), and the judged one lands at the same rev: another verdict.
+    const sm = (stale) => ({ groups: [{ rows: [{ key: 'k1', rev: 'r1', ...(stale ? { stale: true } : {}) }] }] })
+    assert.equal(L.wrongStale(sm(true), { key: 'k1', rev: 'r1', stale: true }), false)
+    assert.equal(L.wrongStale(sm(false), { key: 'k1', rev: 'r1', stale: true }), true, 'judged now')
+    assert.equal(L.wrongStale(sm(false), { key: 'k1', rev: 'r1', stale: false }), false)
+    const state = { placement: { groups: [{ id: 'act', name: 'To act on' }] } }
+    assert.equal(L.wrongForm(state, { key: 'k1', rev: 'r1', stale: true }, 'act', { key: 'k1' }).stale, true)
+    assert.equal(L.wrongForm(state, { key: 'k1', rev: 'r1' }, 'act', { key: 'k1', rev: 'r1', stale: true }).stale, true, 'the draft keeps what it opened on')
   })
 }
 

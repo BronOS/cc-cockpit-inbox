@@ -168,7 +168,7 @@ function firstLineEl(m) {
 function wrongFormEl(r, groupId) {
   const f = wrongForm(state, r, groupId, ui.wrong)
   const keep = () => {
-    ui.wrong = { key: f.key, rev: f.rev, group: f.group, actions: f.choices.filter((c) => c.on).map((c) => c.id), note: f.note, improve: f.improve }
+    ui.wrong = { key: f.key, rev: f.rev, stale: f.stale, group: f.group, actions: f.choices.filter((c) => c.on).map((c) => c.id), note: f.note, improve: f.improve }
   }
   keep()
   // The words are the approved mock-up's (wrong.html); what the form sends is the same one 'wrong' message.

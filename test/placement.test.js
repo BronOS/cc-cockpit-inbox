@@ -479,6 +479,7 @@ test('the inbox service while active: a stale placement (the old rev\'s verdict)
   const s2 = ctx.news().find((e) => e.key.split(':')[1] === 's2')
   assert.ok(s2, 'it goes out after the wait')
   assert.notEqual(s2.line, 'OLD summary two')
+  assert.deepEqual([s2.group, s2.groupName], ['_unjudged', 'Not judged yet'], 'not the old verdict\'s group')
   inbox.dispose()
 })
 
@@ -497,4 +498,48 @@ test('the inbox service while active: a new row waits for a judged placement, it
   await settle()
   assert.deepEqual(ctx.news().map((e) => [e.key.split(':')[1], e.group, e.groupName]), [['n1', 'act', 'To act on'], ['n2', '_unjudged', 'Not judged yet']])
   inbox.dispose()
+})
+
+test('Wrong? opened on a stale verdict: refused once the judged one lands at the same rev; the row says stale until then', T, async () => {
+  const W = { rowActions: [{ id: 'wrong', label: 'Wrong?' }] }
+  const { ctx, pl, inbox } = await active({ items: [item2('s1')], sync: { groups: GROUPS, placements: [P('s1', { state: 'stale', extra: W })] } })
+  const OWNER = { view: 'desktop', access: 'owner' }
+  assert.equal(rowIn(stateOf(ctx, 'desktop'), 's1').stale, true)
+  assert.equal('stale' in rowIn(stateOf(ctx, 'web:1'), 's1'), false, 'never on a guest row')
+  const key = rowIn(stateOf(ctx, 'desktop'), 's1').key
+  await ctx.sendPanel({ type: 'wrong', key, rev: 's1-r1', stale: true, group: 'fyi' }, OWNER)
+  await settle()
+  const sent = () => pl.calls.filter((c) => c[0] === 'rowAction').length
+  assert.equal(sent(), 1, 'still the stand-in: accepted')
+  ctx.emitPlacement('bronos.secretary', 'placement', P('s1', { extra: W }))
+  await settle()
+  assert.equal('stale' in rowIn(stateOf(ctx, 'desktop'), 's1'), false)
+  await ctx.sendPanel({ type: 'wrong', key, rev: 's1-r1', stale: true, group: 'fyi' }, OWNER)
+  await settle()
+  assert.equal(sent(), 1, 'the form judged the stand-in: refused')
+  const notices = ctx.postsTo('desktop').filter((m) => m.type === 'notice').map((m) => m.text)
+  assert.ok(notices.some((t) => /changed while the Wrong\? form was open/.test(t)), JSON.stringify(notices))
+  await ctx.sendPanel({ type: 'wrong', key, rev: 's1-r1', stale: false, group: 'fyi' }, OWNER)
+  await settle()
+  assert.equal(sent(), 2)
+  inbox.dispose()
+})
+
+test('a sync buffered during a snapshot still gets the full memory push when a flood then drops the buffer', T, async () => {
+  const { MAX_BUFFER } = require('../dist/lib/placement')
+  const { ctx, pl, store, seen } = setup()
+  store.poll()
+  await settle()
+  assert.deepEqual(seen.loaded, ['bronos.secretary'])
+  // A second snapshot held open; meanwhile the provider restarts (its sync) and then floods.
+  const release = pl.hold()
+  const done = store.snapshot()
+  ctx.emitPlacement('bronos.secretary', 'sync', { groups: GROUPS, placements: [P('m1')], status: { text: 'on' } })
+  for (let i = 0; i <= MAX_BUFFER; i++) ctx.emitPlacement('bronos.secretary', 'placement', P('f' + i))
+  await settle()
+  release()
+  await done
+  await settle()
+  assert.equal(seen.loaded.length, 2, 'the restart still gets the whole memory: ' + JSON.stringify(seen.loaded))
+  store.dispose()
 })
