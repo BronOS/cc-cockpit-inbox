@@ -224,6 +224,9 @@ function createInbox(ctx, opts = {}) {
   // row: a judged or stale placement at the item's current rev naming one of the provider's groups, else null.
   let placing = false
   let judgedOf = () => null
+  // A `pending` placement's notes at the item's current rev (rule 2): the provider's word on a row it has not judged yet
+  // ("model answer unusable" when its model failed for good), drawn on the owner's Not judged yet row only.
+  let pendingNotesOf = () => null
   let publishQueued = false
   let ticking = null
 
@@ -385,7 +388,14 @@ function createInbox(ctx, opts = {}) {
         const pl = placement.at(key)
         return pl && (pl.state === 'judged' || pl.state === 'stale') && pl.rev === item.rev && pl.group && ids.has(pl.group) ? pl : null
       }
-    } else judgedOf = () => null
+      pendingNotesOf = (key, item) => {
+        const pl = placement.at(key)
+        return pl && pl.state === 'pending' && pl.rev === item.rev && Array.isArray(pl.notes) && pl.notes.length ? pl.notes : null
+      }
+    } else {
+      judgedOf = () => null
+      pendingNotesOf = () => null
+    }
     const list = sources.list()
     const descs = new Map(list.map((s) => [s.pluginId, s.desc]))
     const ids = list.map((s) => s.pluginId).sort().join('\u0000')
@@ -540,7 +550,10 @@ function createInbox(ctx, opts = {}) {
    * `done` / `snoozed`.
    */
   function ownerRow(r, group, fit, marks) {
-    if (!r.pl) return rowOut(r.key, r.item, { reason: r.placement.reason, jev: r.placement.jev, ...marks, ...(group === UNJUDGED ? { notJudged: true } : {}) }, fit)
+    if (!r.pl) {
+      const notes = group === UNJUDGED ? pendingNotesOf(r.key, r.item) : null
+      return rowOut(r.key, r.item, { reason: r.placement.reason, jev: r.placement.jev, ...marks, ...(group === UNJUDGED ? { notJudged: true } : {}), ...(notes ? { notes: [...notes] } : {}) }, fit)
+    }
     // `rev`: the version the row shows, so an open Wrong? form can tell the item changed under it (the page closes it,
     // and the host refuses a 'wrong' naming another rev; the ref is still built from Inbox's own copy).
     const out = rowOut(r.key, r.item, { ...marks, ...placedFields(r.pl), rev: r.item.rev }, fit)

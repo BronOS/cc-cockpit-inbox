@@ -354,6 +354,35 @@ test('a score-only change re-sorts; a new rev unplaces the row until the provide
   inbox.dispose()
 })
 
+test('a pending placement\'s notes at the current rev show on the owner\'s Not judged yet row; never an old rev\'s, never a guest\'s', T, async () => {
+  const items = [item2('p1'), item2('p2', { rev: 'p2-r2' }), item2('p3')]
+  const sync = {
+    groups: GROUPS,
+    placements: [
+      P('p1', { state: 'pending', extra: { notes: ['model answer unusable'] } }),
+      // Its notes are about rev 1: the item is at rev 2 now.
+      P('p2', { state: 'pending', extra: { notes: ['model answer unusable'] } }),
+      P('p3', { state: 'pending' }),
+    ],
+  }
+  const { ctx, inbox } = await active({ items, sync })
+  const s = stateOf(ctx, 'desktop')
+  assert.deepEqual(rowsBy(s), { _unjudged: ['p1', 'p2', 'p3'] })
+  const p1 = rowIn(s, 'p1')
+  assert.equal(p1.notJudged, true)
+  assert.deepEqual(p1.notes, ['model answer unusable'])
+  assert.equal('notes' in rowIn(s, 'p2'), false, 'an old rev\'s notes are not this version\'s')
+  assert.equal('notes' in rowIn(s, 'p3'), false)
+  assert.equal(JSON.stringify(ctx.postsTo('web:1')).includes('model answer unusable'), false, 'a guest never gets them')
+  // Judged now: the placement's own fields, the pending notes gone.
+  ctx.emitPlacement('bronos.secretary', 'placement', P('p1', { extra: { summary: 'judged at last' } }))
+  await settle()
+  const j = rowIn(stateOf(ctx, 'desktop'), 'p1')
+  assert.equal(j.summary, 'judged at last')
+  assert.equal('notes' in j, false)
+  inbox.dispose()
+})
+
 test('a guest never gets an annotator\'s line, labels or list, the provider active or not; a label rule moves only the owner\'s row', T, async () => {
   const items = [item2('a1'), item2('u1')]
   const ann = (text, label) => ['a1', 'u1'].map((id) => ({ source: 'bronos.mail', id, rev: `${id}-r1`, line: `${text} ${id}`, labels: [label] }))
