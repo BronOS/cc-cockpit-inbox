@@ -952,3 +952,79 @@ test('the inbox service: groups() is the set in force with Rest last; an app wit
   old.inbox.dispose()
 })
 
+
+// ---- a placement provider active: Inbox's memory pushed to it ----------------------------------------
+{
+  const PF = require('./placement-fixtures')
+  const { storageKey } = require('../dist/lib/state')
+  const { keyOf } = require('../dist/lib/util')
+  const T = { timeout: 10000 }
+  const OWNER = { view: 'desktop', access: 'owner' }
+  const memoryCalls = (pl) => pl.calls.filter((c) => c[0] === 'memory').map((c) => c[1])
+  /** A stored Done entry, as lib/state.js writes one. */
+  const doneEntry = (id, at, rev = `${id}-r1`) => ({ pluginId: 'bronos.mail', id, title: `Item ${id}`, badge: 'MAIL', kind: 'done', rev, at, seen: at })
+
+  test('memory: the provider\'s first set gets the done and snoozed entries of items in the feeds, newest first, at most 1000', T, async () => {
+    // Two sources (one holds at most 1000 items): 1200 done items in the feeds.
+    const { fakeFeedV2: feedOf, CHAT: chatDesc } = require('./fakes')
+    const items = Array.from({ length: 600 }, (_, i) => PF.item2(`d${i}`))
+    const { pl, inbox } = await PF.active({
+      items,
+      prepare: (ctx) => {
+        ctx.addProvider('bronos.chat', feedOf(chatDesc, Array.from({ length: 600 }, (_, i) => PF.item2(`c${i}`))))
+        for (let i = 0; i < 600; i++) {
+          ctx.appStorage.map.set(storageKey('bronos.mail', `d${i}`), doneEntry(`d${i}`, NOW - 100000 + 2 * i + 1))
+          ctx.appStorage.map.set(storageKey('bronos.chat', `c${i}`), { ...doneEntry(`c${i}`, NOW - 100000 + 2 * i), pluginId: 'bronos.chat' })
+        }
+        // Not in any feed: never sent.
+        ctx.appStorage.map.set(storageKey('bronos.mail', 'gone'), doneEntry('gone', NOW))
+      },
+    })
+    const [first, ...rest] = memoryCalls(pl)
+    assert.equal(first.full, true)
+    assert.equal(first.entries.length, 1000)
+    assert.deepEqual(first.entries[0], { source: 'bronos.mail', id: 'd599', rev: 'd599-r1', kind: 'done', at: NOW - 100000 + 1199 })
+    assert.deepEqual(first.entries.at(-1), { source: 'bronos.chat', id: 'c100', rev: 'c100-r1', kind: 'done', at: NOW - 100000 + 200 })
+    assert.equal(first.entries.some((e) => e.id === 'gone' || e.id === 'd0'), false)
+    assert.deepEqual(rest, [], 'nothing changed since: no diff push')
+    inbox.dispose()
+  })
+
+  test('memory: Done, undo, snooze, restore and a done item back on a new rev each push a diff', T, async () => {
+    const { ctx, pl, inbox } = await PF.active({ items: [PF.item2('a1'), PF.item2('a2'), PF.item2('a3')] })
+    assert.deepEqual(memoryCalls(pl), [{ entries: [], full: true }])
+    const pushed = () => memoryCalls(pl).slice(1).map((m) => m.entries.map((e) => [e.id, e.kind, e.rev]))
+    await ctx.sendPanel({ type: 'done', key: keyOf('bronos.mail', 'a1') }, OWNER)
+    await PF.settle()
+    await ctx.sendPanel({ type: 'undo' }, OWNER)
+    await PF.settle()
+    await ctx.sendPanel({ type: 'snooze', key: keyOf('bronos.mail', 'a2'), choice: 'changes' }, OWNER)
+    await PF.settle()
+    await ctx.sendPanel({ type: 'done', key: keyOf('bronos.mail', 'a3') }, OWNER)
+    await PF.settle()
+    ctx.emitFeed('bronos.mail', 'item', PF.item2('a3', { rev: 'a3-r2' }))
+    await PF.settle()
+    assert.deepEqual(pushed(), [[['a1', 'done', 'a1-r1']], [['a1', 'none', 'a1-r1']], [['a2', 'snooze', 'a2-r1']], [['a3', 'done', 'a3-r1']], [['a3', 'none', 'a3-r2']]])
+    assert.ok(memoryCalls(pl).slice(1).every((m) => m.full === false))
+    inbox.dispose()
+  })
+
+  test('memory: a failed push holds diffs for a minute, then the next carries what was not taken; never a loop', T, async () => {
+    const { ctx, pl, clock, inbox } = await PF.active({ items: [PF.item2('a1'), PF.item2('a2')] })
+    pl.throwOn = 'memory'
+    await ctx.sendPanel({ type: 'done', key: keyOf('bronos.mail', 'a1') }, OWNER)
+    await PF.settle()
+    const tries = pl.count('memory')
+    await ctx.sendPanel({ type: 'done', key: keyOf('bronos.mail', 'a2') }, OWNER)
+    await PF.settle()
+    assert.equal(pl.count('memory'), tries, 'held for a minute after the failure')
+    pl.throwOn = null
+    clock.t += 61000
+    await inbox.tick()
+    await PF.settle()
+    const last = pl.calls.filter((c) => c[0] === 'memory').at(-1)[1]
+    assert.deepEqual(last.entries.map((e) => [e.id, e.kind]).sort(), [['a1', 'done'], ['a2', 'done']])
+    assert.ok(pl.count('memory') <= tries + 1)
+    inbox.dispose()
+  })
+}

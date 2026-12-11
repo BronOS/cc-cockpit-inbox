@@ -179,13 +179,31 @@ up. With no annotator, or with it paused or removed, the rows are as before. The
 listed on the settings page; the contract is in [docs/design-v2.md](docs/design-v2.md) ("The
 annotate contract").
 
+## Placement (Secretary)
+
+A plugin that provides `inbox-placement`, version 1 (Secretary), can place the rows itself. While the one this
+project picked is running and has groups, the panel shows **Not judged yet** first (what it has not judged, placed
+by your rules' order, with the source's preview), then its groups (rows by its score, then time; "· N today" in a
+group's header), then Rest (a rule of yours to Rest still sends a row there). A placed row leads with its summary,
+then a dim line with its reason, the deadline beside the time, its notes as chips, and its Undo and **Wrong?**
+buttons: Wrong? opens a small form under the row (where it belongs, which of its actions were wrong, a note, and
+whether to improve its instructions from this). Its status ("on · 2 would-do") is a line at the top of the panel.
+
+Done, snooze and undo stay Inbox's, and Inbox tells the provider about them. Guests see none of it: a read or
+write guest's panel is placed by your rules, as without the plugin, and only your own views can send Undo or
+Wrong?. With no provider picked, on an older app (no `ctx.views` or `services.provider`), or with a provider that
+has no groups, Inbox is exactly as in 0.5.0. The settings page lists the provider and how it is doing; `ccc inbox`
+shows a placed row's summary and who placed it. The contract is in [docs/design-v2.md](docs/design-v2.md) ("The
+placement contract").
+
 ## Services it provides
 
 Inbox provides the `inbox` service (v1) to the other plugins of the project, for a plugin that tells the
 person about new items (Speak reads them aloud). Nothing to set up; on an app without `provide` Inbox works
 as before.
 
-- `groups()`: the groups in force in this window, `[{ id, name }]` in order, Rest last.
+- `groups()`: the groups in force in this window, `[{ id, name }]` in order, Rest last. While a placement
+  provider is active: Not judged yet (`_unjudged`) first, then its groups, then Rest.
 - The event `new`, once per item and rev, when a row becomes visible that is news:
   `{ key, source, sourceLabel, kind, group, groupName, title, from, line, time, mentionsMe }`. `key` is
   `<source>:<id>:<rev>` (the same in every window); `group` is a group id; `from` the sender's name (or
@@ -196,7 +214,9 @@ as before.
   seed), nor for a re-sync, a refresh or an undo that brings back what Inbox had. A reply
   (a new rev) is news again.
 - With an annotator installed, the event waits up to 20 s for the summary line; a row whose group still
-  waits for a Jev answer waits the same 20 s. The row is checked again just before the event (gone,
+  waits for a Jev answer waits the same 20 s. While a placement provider is active it waits instead for
+  the row to be judged (the same 20 s), its `line` is the provider's summary, and a row still not judged
+  then goes out in `_unjudged`. The row is checked again just before the event (gone,
   read, done, snoozed: nothing is said).
 - Every project window runs its own Inbox and emits its own events, each placed by that window's rules: a
   listener dedups by `key`.

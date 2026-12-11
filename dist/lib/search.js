@@ -21,12 +21,14 @@ function fieldsOf(item) {
 }
 
 /**
- * `items`: every live item (hidden or not). `done`: state.doneList() entries. Returns
+ * `items`: every live item (hidden or not). `done`: state.doneList() entries. `extra(item)`, when given: more
+ * strings of that item to look in (the owner's state while a placement provider is active: its summary and `why`;
+ * never a guest's, so a guest's search cannot find a row by the provider's text). Returns
  * `{ pluginId, id, title, item, done }` for each match, live items first in the order given, then
  * Done entries whose item is no longer live (only their stored title is searchable). An empty
  * query matches nothing.
  */
-function search(query, items, done = []) {
+function search(query, items, done = [], extra = null) {
   const q = norm(String(query || '').trim().slice(0, MAX_QUERY))
   if (!q) return []
   const doneKeys = new Set(done.map((d) => keyOf(d.pluginId, d.id)))
@@ -35,7 +37,8 @@ function search(query, items, done = []) {
   for (const item of items) {
     const key = keyOf(item.source, item.id)
     liveKeys.add(key)
-    if (fieldsOf(item).some((f) => norm(f).includes(q))) out.push({ pluginId: item.source, id: item.id, title: item.title || '', item, done: doneKeys.has(key) })
+    const fields = extra ? [...fieldsOf(item), ...extra(item).filter((v) => typeof v === 'string' && v !== '')] : fieldsOf(item)
+    if (fields.some((f) => norm(f).includes(q))) out.push({ pluginId: item.source, id: item.id, title: item.title || '', item, done: doneKeys.has(key) })
   }
   for (const d of done) {
     if (liveKeys.has(keyOf(d.pluginId, d.id))) continue

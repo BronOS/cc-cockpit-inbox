@@ -568,3 +568,22 @@ test('an annotator line on the page: label, count, refusals and a failed snapsho
   assert.deepEqual(L.annotatorRow({ pluginId: 'x.y', count: 'x', refused: -1 }), { label: 'x.y', id: 'x.y', meta: '0 annotations', problem: false })
   assert.doesNotMatch(L.ANNOTATOR_NOTE, /\bfm\b|FM|Foundation|Apple/)
 })
+
+// ---- the placement provider's line -------------------------------------------------------------------
+{
+  const PF = require('./placement-fixtures')
+  test('settings page: a placement provider picked adds its line (label, groups, count, refusals); none picked keeps the 0.5.0 message', { timeout: 10000 }, async () => {
+    const { ctx, inbox } = await PF.active({ items: [PF.item2('a1')], sync: { groups: PF.GROUPS, placements: [PF.P('a1'), { junk: 1 }] } })
+    const page = await ctx.openSettingsPage('app')
+    await page.send({ type: 'ready' })
+    const m = page.last('settings')
+    assert.deepEqual(m.placement, { pluginId: 'bronos.secretary', label: 'Secretary', groups: 2, count: 1, refused: 1, active: true })
+    ctx.removePlacement('bronos.secretary')
+    await inbox.tick()
+    await PF.settle()
+    await page.send({ type: 'ready' })
+    assert.equal('placement' in page.last('settings'), false)
+    page.close()
+    inbox.dispose()
+  })
+}

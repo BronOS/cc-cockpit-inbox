@@ -446,3 +446,59 @@ test('the page draws a summary as the main text with a teal marker, the original
   assert.match(js, /text: '✦', title: m\.summaryTitle/)
   assert.ok(!js.includes('lineTitle'), 'no row-wide hover with the raw preview')
 })
+
+// ---- a placement provider's rows (the owner's state) -------------------------------------------------
+{
+  const L = require('../panels/rowlogic')
+  const T = { timeout: 10000 }
+  const base = { key: 'k1', source: 'bronos.mail', id: 'a1', title: 'Report', time: Date.parse('2026-11-03T12:00:00Z'), read: false, labels: ['fm'], actions: [], canOpen: true, badge: 'MAIL', color: 'red', label: 'Mail', kind: 'mail', preview: 'the source text' }
+
+  test('a placed row: the summary leads (with the provider in its hover), why, due, notes, Undo and Wrong?', T, () => {
+    const m = L.rowModel({ ...base, summary: 'Ann wants the report', why: 'asks you directly', due: 'Friday', notes: ['would mark read'], rowActions: [{ id: 'wrong', label: 'Wrong?' }, { id: 'undo', label: 'Undo' }, { id: 'run', label: 'x' }], wrongChoices: [{ id: 'not:markRead', label: 'Mark read' }] }, Date.parse('2026-11-03T12:42:00Z'), new Map(), 'Secretary')
+    assert.equal(m.summary, 'Ann wants the report')
+    assert.equal(m.summaryTitle, 'Summary by Secretary')
+    assert.equal(m.original, 'the source text')
+    assert.equal(m.why, 'asks you directly')
+    assert.equal(m.due, 'Friday')
+    assert.deepEqual(m.notes, ['would mark read'])
+    assert.deepEqual(m.rowActions, [{ id: 'wrong', label: 'Wrong?' }, { id: 'undo', label: 'Undo' }])
+    assert.deepEqual(m.wrongChoices, [{ id: 'not:markRead', label: 'Mark read' }])
+    assert.equal(m.notJudged, false)
+  })
+
+  test('a row in Not judged yet, and any guest row: no provider part at all', T, () => {
+    for (const r of [{ ...base, notJudged: true, reason: 'rule 1: x' }, { ...base, reason: 'rule 1: x' }]) {
+      const m = L.rowModel(r, Date.parse('2026-11-03T12:42:00Z'))
+      assert.deepEqual([m.summary, m.why, m.due, m.notes, m.rowActions, m.wrongChoices], ['', '', '', [], [], []])
+      assert.equal(m.preview, 'the source text')
+    }
+    assert.equal(L.rowModel({ ...base, notJudged: true }, 0).notJudged, true)
+  })
+
+  test('groups: "· N today" passes through, Not judged yet is always open', T, () => {
+    const state = { groups: [{ id: '_unjudged', name: 'Not judged yet', collapsed: false, notJudged: true, count: 1, rows: [base] }, { id: 'act', name: 'To act on', today: 4, count: 1, rows: [{ ...base, key: 'k2' }] }, { id: 'fyi', name: 'FYI', special: true, collapsed: true, count: 1, rows: [{ ...base, key: 'k3' }] }], sources: [{ pluginId: 'bronos.mail', loaded: true }], groupsOpen: { _unjudged: false } }
+    const v = L.viewModel(state, { filter: 'all', open: { _unjudged: false } })
+    assert.deepEqual(v.groups.map((g) => [g.id, g.open, g.today, g.special, g.notJudged]), [['_unjudged', true, undefined, undefined, true], ['act', true, 4, undefined, undefined], ['fyi', false, undefined, true, undefined]])
+  })
+
+  test('the status chip: the owner\'s state only', T, () => {
+    assert.equal(L.placementLine({ placement: { label: 'Secretary', status: 'on · 2 would-do' } }), 'Secretary: on · 2 would-do')
+    assert.equal(L.placementLine({ placement: { label: 'Secretary', status: '' } }), 'Secretary')
+    assert.equal(L.placementLine({}), null)
+    assert.equal(L.placementLine(null), null)
+  })
+
+  test('the Wrong? form: the provider\'s groups, the row\'s own picked first, the draft kept, the message', T, () => {
+    const state = { placement: { label: 'Secretary', groups: [{ id: 'act', name: 'To act on' }, { id: 'fyi', name: 'FYI' }] } }
+    const row = { ...base, wrongChoices: [{ id: 'not:markRead', label: 'Mark read' }, { id: 'file', label: 'File' }] }
+    const f = L.wrongForm(state, row, 'fyi', { key: 'k1' })
+    assert.equal(f.group, 'fyi')
+    assert.deepEqual(f.choices.map((c) => c.on), [false, false])
+    const g = L.wrongForm(state, row, '_unjudged', { key: 'k1', group: 'act', actions: ['file', 'nope'], note: 'x'.repeat(600), improve: true })
+    assert.equal(g.group, 'act')
+    assert.deepEqual(g.choices.map((c) => c.on), [false, true])
+    assert.equal(g.note.length, 500)
+    assert.deepEqual(L.wrongMessage(g), { type: 'wrong', key: 'k1', group: 'act', actions: ['file'], note: 'x'.repeat(500), improve: true })
+    assert.equal(L.wrongForm({}, row, 'act', {}).group, null, 'no provider groups in the state: nothing to send')
+  })
+}

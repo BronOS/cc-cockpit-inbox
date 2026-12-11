@@ -179,3 +179,20 @@ test('a wait timer that fires early is set again for what is left; the row is sa
   step(NOW + 2 * WAIT_MS - 10, [row(item('a')), row(item('b'))])
   assert.ok(timers.delays()[0] >= 250, String(timers.delays()))
 })
+
+test('placing: a row waits for a judged placement (not a line), its line is the one the host gives; unjudged after the wait goes out', { timeout: 10000 }, () => {
+  const timers = fakeTimers()
+  const fresh = createFresh({ timers })
+  const step = (t, rows) => fresh.observe(t, { sources: [{ pluginId: 'bronos.mail', pending: false, loaded: true }], rows, hidden: [], descOf: () => MAIL, annotated: true, placing: true })
+  assert.deepEqual(step(NOW, []), [])
+  const a = item('a', { time: NOW })
+  const b = item('b', { time: NOW, line: 'an annotator line' })
+  // Unjudged, even with an annotator's line: waits.
+  assert.deepEqual(step(NOW + 1000, [{ ...row(a), unjudged: true, line: null }, { ...row(b), unjudged: true, line: 'an annotator line' }]), [])
+  // Judged: out at once, with the summary as its line, though no annotator line came.
+  const out = step(NOW + 2000, [{ ...row(a, { group: 'act', groupName: 'To act on' }), unjudged: false, line: 'the summary' }, { ...row(b), unjudged: true, line: 'an annotator line' }])
+  assert.deepEqual(out.map((e) => [e.key, e.group, e.line]), [['bronos.mail:a:a-r1', 'act', 'the summary']])
+  const late = step(NOW + 1000 + WAIT_MS, [{ ...row(b, { group: '_unjudged', groupName: 'Not judged yet' }), unjudged: true, line: 'an annotator line' }])
+  assert.deepEqual(late.map((e) => [e.key, e.group, e.line]), [['bronos.mail:b:b-r1', '_unjudged', 'an annotator line']])
+  fresh.dispose()
+})

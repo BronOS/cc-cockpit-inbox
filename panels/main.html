@@ -69,6 +69,18 @@
       .inbox-row .orig { overflow: hidden; font-size: var(--cc-text-s); color: var(--cc-fg-subtle); text-overflow: ellipsis; white-space: nowrap; }
       .inbox-row .orig::before { content: '↳ '; }
       .inbox-row .labels { display: flex; flex-wrap: wrap; gap: var(--cc-space-1); margin-top: 2px; }
+      /* The placement provider's part: the reason as one dim line, the deadline beside the time, notes as chips. */
+      .inbox-row .why { overflow: hidden; font-size: var(--cc-text-s); color: var(--cc-fg-subtle); text-overflow: ellipsis; white-space: nowrap; }
+      .inbox-row .due { flex: none; font-size: var(--cc-text-s); color: var(--cc-accent); }
+      .inbox-row .labels .cc-chip.note { color: var(--cc-fg-muted); font-style: italic; }
+      .cc-group-title .today { font-weight: 400; font-size: var(--cc-text-s); }
+      .placement-line { font-size: var(--cc-text-s); }
+      /* The Wrong? form, under its row. */
+      .wrong-form { display: flex; flex-direction: column; gap: var(--cc-space-1); flex-basis: 100%; margin-top: var(--cc-space-1); padding: var(--cc-space-2); border: 1px solid var(--cc-border); border-radius: var(--cc-radius-m); background: var(--cc-surface-2); cursor: default; }
+      .wrong-form .line { display: flex; align-items: center; gap: var(--cc-space-2); }
+      .wrong-form fieldset { margin: 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: var(--cc-space-1) var(--cc-space-3); }
+      .wrong-form textarea { resize: vertical; font: inherit; }
+      .wrong-form .buttons { display: flex; gap: var(--cc-space-2); }
       .inbox-row .labels .cc-chip { height: 18px; cursor: default; }
       /* The actions over the row's right end (they would take the title's room in the flow), on the
          component's own hover and focus rule (visibility). */

@@ -35,6 +35,7 @@ const AGENDA_CHOICES = Object.freeze([
 ])
 const DEFAULT_MIN = 0.8
 // Inbox does not know what annotates: the note names no plugin.
+const PLACEMENT_NOTE = "The plugin this project picked to place the rows in its own groups, with a summary and a reason, shown to you only (guests see the rows as your rules place them). What it has not judged yet waits in Not judged yet; a rule to Rest still sends a row to Rest. Turn the plugin off, or pick none, to go back to your rules."
 const ANNOTATOR_NOTE = 'Plugins that add a one-line summary and labels to the rows. A line shows only for the message it was made for; the hover keeps the source’s own preview. Pause or remove the plugin to go back to previews.'
 const SOURCE_NOTE = 'To keep a source out of the list, add a rule "source is <its id>" to Rest, or turn its feed off in that plugin’s own settings.'
 
@@ -453,6 +454,7 @@ if (typeof module !== 'undefined' && module.exports) {
     DEFAULT_MIN,
     SOURCE_NOTE,
     ANNOTATOR_NOTE,
+    PLACEMENT_NOTE,
     draftOf,
     isDirty,
     mintId,

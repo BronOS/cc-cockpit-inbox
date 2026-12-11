@@ -77,7 +77,8 @@ function createFresh(opts = {}) {
       groupName: row.groupName,
       title: it.title,
       from,
-      line: it.line || null,
+      // While a placement provider is active the host gives the line: a placed row's summary, else the annotator's.
+      line: row.line !== undefined ? row.line : it.line || null,
       time: it.time,
       mentionsMe: it.mentionsMe === true,
     }
@@ -85,8 +86,9 @@ function createFresh(opts = {}) {
 
   /**
    * One build's facts: `sources` `[{ pluginId, pending, loaded }]`, `rows` the visible rows `[{ item, group,
-   * groupName, jevPending }]`, `hidden` the live items not shown (done, snoozed), `descOf(pluginId)`
-   * (`{ label, kind }`), `annotated` (an annotator is there, so a line may come).
+   * groupName, jevPending, unjudged?, line? }]`, `hidden` the live items not shown (done, snoozed), `descOf(pluginId)`
+   * (`{ label, kind }`), `annotated` (an annotator is there, so a line may come), `placing` (a placement provider is
+   * active: wait for `unjudged` to clear instead).
    */
   function observe(t, input) {
     if (disposed) return []
@@ -117,7 +119,9 @@ function createFresh(opts = {}) {
         release(key)
         continue
       }
-      const waiting = (input.annotated && !row.item.line) || row.jevPending
+      // While a placement provider is active (`placing`) a row waits for a judged placement instead of a line (the
+      // same 20 s); one still unjudged then goes out in Not judged yet.
+      const waiting = input.placing ? row.unjudged === true : (input.annotated && !row.item.line) || row.jevPending
       if (waiting && t - h.since < waitMs) {
         // Its timer already fired (early by `t`): set it again for what is left, or the row would wait
         // for some other build to come along.
