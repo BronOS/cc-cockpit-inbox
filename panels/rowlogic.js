@@ -225,6 +225,20 @@ function wrongForm(state, row, groupId, draft = {}) {
   return { key: row ? row.key : null, groups, group, choices, note: str(draft.note).slice(0, 500), improve: draft.improve === true }
 }
 
+/**
+ * A note chip's kind, read from the note's own words (Secretary's gates.js writes them: "would file", "would start
+ * <playbook>", "would mark read", "not allowed: <label>", "cap reached", "not run", "model answer unusable"). Each kind
+ * gets its own colour; any other text, from this provider or another, stays a plain chip.
+ */
+function noteKind(text) {
+  const t = str(text).toLowerCase()
+  if (t.startsWith('would start ')) return 'start'
+  if (t.startsWith('would ')) return 'would'
+  if (t.startsWith('not allowed')) return 'refused'
+  if (t.startsWith('cap reached')) return 'cap'
+  return 'plain'
+}
+
 /** What the form sends: the host checks every field again against what it holds for the row. */
 function wrongMessage(form) {
   return { type: 'wrong', key: form.key, group: form.group, actions: form.choices.filter((c) => c.on).map((c) => c.id), note: form.note, improve: form.improve }
@@ -504,6 +518,7 @@ if (typeof module !== 'undefined' && module.exports) {
     placementLine,
     wrongForm,
     wrongMessage,
+    noteKind,
     annotatorLabels,
     doneRowModel,
     sourceLine,

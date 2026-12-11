@@ -517,3 +517,15 @@ test('the page draws a summary as the main text with a teal marker, the original
     assert.equal(L.wrongForm({}, row, 'act', {}).group, null, 'no provider groups in the state: nothing to send')
   })
 }
+
+test('note chips: the kind comes from the note\'s own words', () => {
+  const L = require('../panels/rowlogic')
+  assert.equal(L.noteKind('would file'), 'would')
+  assert.equal(L.noteKind('would mark read'), 'would')
+  assert.equal(L.noteKind('would start night-incident'), 'start')
+  assert.equal(L.noteKind('not allowed: mark read'), 'refused')
+  assert.equal(L.noteKind('cap reached'), 'cap')
+  assert.equal(L.noteKind('not run'), 'plain')
+  assert.equal(L.noteKind('model answer unusable'), 'plain')
+  assert.equal(L.noteKind(7), 'plain')
+})

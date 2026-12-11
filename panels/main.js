@@ -259,7 +259,7 @@ function rowEl(r, groupId) {
   if (m.why) main.append(el('span', { class: 'why', text: m.why, title: m.why }))
   if (m.labels.length || m.notes.length) {
     const labels = el('span', { class: 'labels' })
-    for (const n of m.notes) labels.append(el('span', { class: 'cc-chip note', text: n }))
+    for (const n of m.notes) labels.append(el('span', { class: `cc-chip note note-${noteKind(n)}`, text: n }))
     for (const l of m.labels) labels.append(el('span', { class: 'cc-chip', text: l }))
     main.append(labels)
   }
