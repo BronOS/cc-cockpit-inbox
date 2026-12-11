@@ -263,20 +263,24 @@ function rowEl(r, groupId) {
     for (const l of m.labels) labels.append(el('span', { class: 'cc-chip', text: l }))
     main.append(labels)
   }
+  // A row the provider acted on (it offers Undo: filed, marked read) shows Undo and Wrong? as a line of its own, as the
+  // approved mock-up does: undoing is the first thing a person looks for there, and a hover strip hides it. The strip
+  // then leaves those two out, so no button is there twice.
+  const undo = m.rowActions.find((a) => a.id === 'undo')
+  const wrong = m.rowActions.find((a) => a.id === 'wrong')
+  const undoBtn = (a) => button(a.label, () => post('rowAction', { key: m.key, action: 'undo' }), `${a.label}: take back what ${placementName || 'it'} did`)
+  const wrongBtn = (a, cls) => button(a.label, () => toggleWrong(m.key), 'Say where it belongs and what was wrong', cls)
+  if (undo) main.append(el('span', { class: 'undo-line' }, undoBtn(undo), wrong ? wrongBtn(wrong, 'cc-ghost') : null))
   li.append(main)
-  if (m.actions.length || m.rowActions.length) {
-    const acts = el('span', { class: 'cc-row-actions' })
-    for (const a of m.rowActions) {
-      if (a.id === 'undo') acts.append(button(a.label, () => post('rowAction', { key: m.key, action: 'undo' }), `${a.label}: take back what ${placementName || 'it'} did`))
-      else acts.append(button(a.label, () => toggleWrong(m.key), 'Say where it belongs and what was wrong'))
-    }
-    for (const a of m.actions) {
-      if (a.own && a.id === 'done') acts.append(button('Done', () => done(m.key), 'Done (e): hidden until something new happens in it'))
-      else if (a.own && a.id === 'snooze') acts.append(button('Snooze', () => { ui.sel = m.key; ui.menu = ui.menu === m.key ? null : m.key; render() }, 'Snooze (s)'))
-      else acts.append(button(a.label, () => post('act', { key: m.key, action: a.id }), `${a.label} in ${m.source}`))
-    }
-    li.append(acts)
+  // The strip: the item's own Done and Snooze, the source's actions, then Wrong? (the mock-up's order).
+  const strip = []
+  for (const a of m.actions) {
+    if (a.own && a.id === 'done') strip.push(button('Done', () => done(m.key), 'Done (e): hidden until something new happens in it'))
+    else if (a.own && a.id === 'snooze') strip.push(button('Snooze', () => { ui.sel = m.key; ui.menu = ui.menu === m.key ? null : m.key; render() }, 'Snooze (s)'))
+    else strip.push(button(a.label, () => post('act', { key: m.key, action: a.id }), `${a.label} in ${m.source}`))
   }
+  if (!undo && wrong) strip.push(wrongBtn(wrong))
+  if (strip.length) li.append(el('span', { class: 'cc-row-actions' }, ...strip))
   if (ui.menu === m.key) li.append(snoozeMenu(m.key))
   onRowClick(li, m.key, m.canOpen)
   // The open Wrong? form goes in a list item of its own under the row, at the list's full width: inside the row (a

@@ -71,6 +71,8 @@
       .inbox-row .labels { display: flex; flex-wrap: wrap; gap: var(--cc-space-1); margin-top: 2px; }
       /* The placement provider's part: the reason as one dim line, the deadline beside the time, notes as chips. */
       .inbox-row .why { overflow: hidden; font-size: var(--cc-text-s); color: var(--cc-fg-subtle); text-overflow: ellipsis; white-space: nowrap; }
+      .inbox-row .undo-line { display: flex; gap: var(--cc-space-1); margin-top: var(--cc-space-1); }
+      .inbox-row .undo-line button { height: 22px; padding: 0 var(--cc-space-2); font-size: var(--cc-text-s); }
       .inbox-row .due { flex: none; font-size: var(--cc-text-s); color: var(--cc-accent); }
       .inbox-row .labels .cc-chip.note { color: var(--cc-fg-muted); font-style: italic; }
       /* A note's kind (rowlogic noteKind) in its own colour, on theme tokens: would do yellow, would start a session
