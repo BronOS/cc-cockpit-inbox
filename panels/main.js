@@ -380,6 +380,12 @@ function render() {
   toast.textContent = ''
   notice.textContent = ''
   if (ui.notice) notice.append(el('div', { class: 'cc-error-line', role: 'alert', text: ui.notice }))
+  // The placement provider's status (the owner's state only: a guest's has none), in the page, never the header. Its
+  // node stays; the text is written only when it changed, so a screen reader hears a change once.
+  const pline = state && !state.fatal ? placementLine(state) : ''
+  const pnode = $('placementLine')
+  if (pnode.textContent !== pline) pnode.textContent = pline
+  pnode.hidden = !pline
   if (!state) {
     body.append(emptyEl('loading'))
     return
@@ -402,9 +408,6 @@ function render() {
   if (ui.wrong && !keys.includes(ui.wrong.key)) ui.wrong = null
 
   renderChips()
-  // The placement provider's status (the owner's state only: a guest's has none), in the page, never the header.
-  const pline = placementLine(state)
-  if (pline) lines.append(el('div', { class: 'placement-line cc-muted', role: 'status', text: pline }))
   for (const line of sourceLines(state, ui.filter)) lines.append(el('div', { class: 'cc-error-line', text: line }))
 
   if (model.kind === 'search') {
