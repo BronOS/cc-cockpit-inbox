@@ -15,9 +15,7 @@
         "icon": "icons/inbox.svg",
         "entry": "panels/main.html",
         "defaultZone": "right",
-        "slots": [
-          "agenda"
-        ]
+        "slots": ["agenda"]
       }
     ],
     "cli": [
@@ -30,23 +28,11 @@
       }
     ],
     "skills": [
-      {
-        "id": "inbox-source",
-        "dir": "skills/inbox-source"
-      },
-      {
-        "id": "inbox-rules",
-        "dir": "skills/inbox-rules"
-      }
+      { "id": "inbox-source", "dir": "skills/inbox-source" },
+      { "id": "inbox-rules", "dir": "skills/inbox-rules" }
     ],
     "settings": {
-      "page": {
-        "entry": "settings/index.html",
-        "scopes": [
-          "app",
-          "project"
-        ]
-      }
+      "page": { "entry": "settings/index.html", "scopes": ["app", "project"] }
     }
   },
   "services": {
@@ -59,9 +45,6 @@
       "inbox-placement": 1,
       "jev": 1
     },
-    "collects": [
-      "inbox-feed",
-      "inbox-annotate"
-    ]
+    "collects": ["inbox-feed", "inbox-annotate"]
   }
 }
