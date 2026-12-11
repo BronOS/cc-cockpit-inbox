@@ -719,8 +719,10 @@ left for Oleg's review.
 - `dist/lib/placement.js`: the store over `ctx.services.use('inbox-placement')` (`poll`, `tick`, `snapshot`, `memory`
   paged by 1000, `rowAction`, generation-checked answers, the event buffer while a snapshot is pending).
 - `dist/host.js`: `build()` decides `placing` once and keeps Inbox's groups (`view.groups`) beside the provider's
-  (`view.placed`, `placedGroups`); `snapshot(…, mode)` is 0.5.0's builder for `null` and `guest`, `ownerRow` for
-  `owner`; `publishViews`; `pushMemory`; `placementAction` and `wrongData`; `notice(text, from)`.
+  (`view.placed`, `placedGroups`); `snapshot(…, mode)` is 0.5.0's builder for `null`, the same over `guestGroups`
+  (the sources' own items through `plainOf`, re-placed by the rules) for `guest`, `ownerRow` for `owner`;
+  `publishViews` (every post on an app with `ctx.views`, `perView`); `pushMemory`; `placementAction` and
+  `wrongData`; `notice(text, from)`.
 - `panels/rowlogic.js`: `rowModel(r, now, labels, placementLabel)` (`why`, `due`, `notes`, `rowActions`,
   `wrongChoices`, `notJudged`), `placementLine`, `wrongForm`, `wrongMessage`; the group model keeps `today`.
 - Not run in the app yet: the panel was checked by its unit tests only.
