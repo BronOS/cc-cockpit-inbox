@@ -310,8 +310,9 @@ interface Placement {
 
 1. **Active** = the app has `ctx.views` and `ctx.services.provider`, `provider('inbox-placement')` names a plugin,
    and its last full set had at least one group. `provider()` is read at every build and in the minute tick (a use
-   handle has no provider-change event; a read that throws is none). Not active: exactly 0.5.0 (`test/golden.test.js`
-   compares the posted bytes with a run recorded on 0.5.0). A pick change drops everything held and asks `snapshot()`;
+   handle has no provider-change event; a read that throws is none). Not active: exactly 0.5.0 for an owner view
+   (`test/golden.test.js` compares the owner's posted bytes with a run recorded on 0.5.0); on an app with `ctx.views`
+   the posts still go per view and a guest's state is rule 7's. A pick change drops everything held and asks `snapshot()`;
    an old provider's late answer is dropped.
 2. Active: Not judged yet (reserved id `_unjudged`, never collapsed, counted in the badge, left out of the page while it
    has no row, as 0.5.0's page drops every empty group) first, then the provider's
@@ -330,10 +331,16 @@ interface Placement {
 6. Validation as for annotations: caps cut, a bad key, rev or state refused whole, unknown fields dropped, bidi and
    zero-width characters stripped, refusals counted (the settings page's Placement line); a malformed `sync` or
    `snapshot()` keeps the held set; a valid one with no groups turns placement off.
-7. **Guests, fail closed**: while active Inbox posts per view known to `ctx.views` (never a broadcast; a view it
-   does not know gets nothing): an owner view the full state, a read or write guest's Inbox's own state, built by the
-   0.5.0 code over Inbox's groups and rules, with cached Jev answers only for the rows the provider placed. No
-   provider group, placement, summary, `why`, note, row action or status reaches a guest. Notices go to the clicking
+7. **Guests, fail closed**: on an app with `ctx.views`, active or not, Inbox posts per view known to `ctx.views` (never
+   a broadcast; a view it does not know gets nothing): an owner view the full state (0.5.0's while not active), a read
+   or write guest's Inbox's own state, built by the 0.5.0 code over Inbox's groups and rules, with cached Jev answers
+   only. No provider group, placement, summary, `why`, note, row action or status reaches a guest, and no
+   annotator's line, labels or annotators list either: a guest's rows are the sources' own items, placed by the rules
+   over them (an annotator's label moves only the owner's row), and a guest's search runs over them. Annotators write
+   summaries of private items, and a placement provider may be one while it is not active (its instructions do not
+   parse, two providers and no pick, another one picked); a plugin cannot list who provides `inbox-placement`, so no
+   annotator's text reaches a guest. Should `ctx.views.onChange` throw, the views are unknown and every view gets one
+   broadcast of the guest state. Notices go to the clicking
    view; the status line is in the owner's state only (never the panel header); the badge is one count for all.
 8. `rowAction` and Wrong? reach the provider only from an owner view: the listener's `from.access` and
    `ctx.views.access(view)` both `owner`. The page sends two messages for them, `key` being Inbox's row key (never a

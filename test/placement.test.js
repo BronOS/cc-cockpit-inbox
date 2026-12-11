@@ -354,6 +354,41 @@ test('a score-only change re-sorts; a new rev unplaces the row until the provide
   inbox.dispose()
 })
 
+test('a guest never gets an annotator\'s line, labels or list, the provider active or not; a label rule moves only the owner\'s row', T, async () => {
+  const items = [item2('a1'), item2('u1')]
+  const ann = (text, label) => ['a1', 'u1'].map((id) => ({ source: 'bronos.mail', id, rev: `${id}-r1`, line: `${text} ${id}`, labels: [label] }))
+  // Not active (the provider's instructions do not parse: no groups), but its annotations are there: the owner sees
+  // them as from any annotator, a guest sees none, and the label rule "bulk" moves the owner's row only.
+  const own = fakeAnnotator({ label: 'Secretary notes' }, ann('OWN LINE', 'bulk'))
+  const off = await active({ items, annotators: { 'bronos.secretary': own }, sync: { groups: [], placements: [], status: { text: 'no groups' } } })
+  const o1 = stateOf(off.ctx, 'desktop')
+  assert.equal(rowIn(o1, 'u1').line, 'OWN LINE u1')
+  assert.deepEqual(rowsBy(o1), { rest: ['a1', 'u1'].sort() })
+  assert.deepEqual(o1.annotators.map((a) => a.pluginId), ['bronos.secretary'])
+  const g1 = stateOf(off.ctx, 'web:1')
+  assert.match(rowIn(o1, 'u1').reason, /bulk/)
+  assert.doesNotMatch(rowIn(g1, 'u1').reason || '', /bulk/, 'placed by the rules over the source item: the label rule does not apply')
+  assert.deepEqual(g1.annotators, [])
+  for (const s of ['OWN LINE', 'bulk', '"lineBy"']) assert.equal(JSON.stringify(off.ctx.postsTo('web:1')).includes(s), false, s)
+  assert.ok(off.ctx.postOpts.every((x) => x !== null), 'never a broadcast')
+  // A guest's search runs over the source's items: a word only the line has finds nothing there.
+  await off.ctx.sendPanel({ type: 'search', query: 'OWN LINE' }, { view: 'desktop', access: 'owner' })
+  await settle()
+  assert.equal(stateOf(off.ctx, 'desktop').search.count, 2)
+  assert.equal(stateOf(off.ctx, 'web:1').search.count, 0)
+  off.inbox.dispose()
+  // Active: another annotator's line still shows on the owner's row with no summary, never on a guest's.
+  const fm = fakeAnnotator({ label: 'Summary' }, ann('fm', 'fm-label'))
+  const on = await active({ items, annotators: { 'bronos.fm': fm }, sync: { groups: GROUPS, placements: [P('a1')] } })
+  assert.equal(rowIn(stateOf(on.ctx, 'desktop'), 'u1').line, 'fm u1')
+  const g2 = stateOf(on.ctx, 'web:1')
+  assert.equal('line' in rowIn(g2, 'u1'), false)
+  assert.deepEqual(rowIn(g2, 'u1').labels, [])
+  assert.deepEqual(g2.annotators, [])
+  for (const s of ['fm u1', 'fm a1', 'fm-label']) assert.equal(JSON.stringify(on.ctx.postsTo('web:1')).includes(s), false, s)
+  on.inbox.dispose()
+})
+
 test('the provider\'s own annotations are not read; another annotator\'s line shows only on a row with no summary', T, async () => {
   const items = [item2('a1'), item2('a2'), item2('u1')]
   const own = fakeAnnotator({ label: 'Secretary notes' }, ['a1', 'a2', 'u1'].map((id) => ({ source: 'bronos.mail', id, rev: `${id}-r1`, line: 'OWN LINE', labels: ['urgent-own'] })))
@@ -370,7 +405,7 @@ test('the provider\'s own annotations are not read; another annotator\'s line sh
   inbox.dispose()
 })
 
-test('the pick read by polling: the provider removed turns placement off (one broadcast state again)', T, async () => {
+test('the pick read by polling: the provider removed turns placement off (0.5.0\'s state again, still per view)', T, async () => {
   const { ctx, inbox } = await active({ items: [item2('a1')], sync: { groups: GROUPS, placements: [P('a1')] } })
   assert.ok(rowsBy(stateOf(ctx, 'desktop')).act)
   ctx.removePlacement('bronos.secretary')
@@ -379,8 +414,10 @@ test('the pick read by polling: the provider removed turns placement off (one br
   await settle()
   const after = ctx.posts.slice(n).filter((m) => m.type === 'state')
   assert.ok(after.length >= 1)
-  assert.ok(ctx.postOpts.slice(n).every((o) => o === null), 'broadcast again')
-  assert.deepEqual(after.at(-1).groups.map((g) => g.id), ['now', 'mail', 'rest'])
+  // With ctx.views never a broadcast, provider or not: the guest's state never carries an annotator's text.
+  assert.ok(ctx.postOpts.slice(n).every((o) => o !== null && typeof o.view === 'string'), 'per view')
+  assert.deepEqual(stateOf(ctx, 'desktop').groups.map((g) => g.id), ['now', 'mail', 'rest'])
+  assert.deepEqual(stateOf(ctx, 'web:1').groups.map((g) => g.id), ['now', 'mail', 'rest'])
   inbox.dispose()
 })
 

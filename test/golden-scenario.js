@@ -43,8 +43,9 @@ function manualTimers() {
 /**
  * Runs the scenario on a fresh ctx (`fakeCtx(ctxOpts)`); `prepare(ctx)` may add what a variant needs (views, a
  * placement provider) before Inbox starts. Resolves `{ record, postOpts }`: `record` is plain JSON, the fixture's
- * shape; `postOpts` the options of each post (null: to every view). On an app with `ctx.views` every panel message
- * comes from the owner's desktop view, as the app's `from`.
+ * shape, the owner's desktop page's posts on an app with `ctx.views`; `postOpts` the options of each post (null: to
+ * every view); `guestPosts` what the read guest's page (`web:1`) got, null without `ctx.views`. On an app with
+ * `ctx.views` every panel message comes from the owner's desktop view, as the app's `from`.
  */
 async function runScenario(ctxOpts = {}, prepare = () => {}) {
   const ctx = fakeCtx({ ...ctxOpts, jev: fakeJev((it) => (/deploy/i.test(it.title) ? 0.9 : 0.1)) })
@@ -73,9 +74,11 @@ async function runScenario(ctxOpts = {}, prepare = () => {}) {
   const out = { steps: [] }
   const from = ctx.views ? { view: 'desktop', access: 'owner' } : undefined
   const send = (m) => ctx.sendPanel(m, from)
+  // With ctx.views every state goes per view: the fixture is what the owner's desktop page got.
+  const ownerPosts = () => (ctx.views ? ctx.postsTo('desktop') : ctx.posts)
   const mark = async (name) => {
     await settle()
-    out.steps.push({ name, posts: ctx.posts.length, badges: ctx.badges.length })
+    out.steps.push({ name, posts: ownerPosts().length, badges: ctx.badges.length })
   }
   await inbox.first
   await mark('first')
@@ -127,13 +130,13 @@ async function runScenario(ctxOpts = {}, prepare = () => {}) {
     list: await ctx.runCli(['list']),
     why: await ctx.runCli(['why', '1']),
   }
-  out.posts = ctx.posts
+  out.posts = ownerPosts()
   out.badges = ctx.badges
   out.headers = ctx.headers
   out.emitted = ctx.emitted
   out.notes = ctx.notes
   inbox.dispose()
-  return { record: JSON.parse(JSON.stringify(out)), postOpts: ctx.postOpts }
+  return { record: JSON.parse(JSON.stringify(out)), postOpts: ctx.postOpts, guestPosts: ctx.views ? JSON.parse(JSON.stringify(ctx.postsTo('web:1'))) : null }
 }
 
 module.exports = { runScenario }
