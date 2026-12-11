@@ -187,6 +187,8 @@ function wrongFormEl(r, groupId) {
     keep()
   })
   form.append(el('label', { class: 'line' }, el('span', { text: 'It belongs in' }), select))
+  // With no groups from the provider the select is empty and Send stays off: say why, and tie it to Send.
+  if (!f.groups.length) form.append(el('p', { id: 'wrong-nogroups', class: 'wrong-help', text: `${placementName || 'The sorter'} has no groups to choose from: check its instructions.` }))
   if (f.choices.length) {
     const box = el('fieldset', { class: 'choices' }, el('legend', { class: 'cc-muted', text: 'Wrong actions' }))
     for (const c of f.choices) {
@@ -216,7 +218,7 @@ function wrongFormEl(r, groupId) {
   // `inForm`), and without one the focus fell to the row on each state message or 15 s tick.
   const cancel = button('Cancel', () => { ui.wrong = null; render(); focusSel() }, 'Close without sending', 'cc-ghost')
   cancel.name = 'cancel'
-  form.append(el('div', { class: 'buttons' }, el('button', { type: 'submit', name: 'send', class: 'cc-primary', disabled: f.group ? undefined : true }, 'Send'), cancel))
+  form.append(el('div', { class: 'buttons' }, el('button', { type: 'submit', name: 'send', class: 'cc-primary', disabled: f.group ? undefined : true, 'aria-describedby': f.groups.length ? undefined : 'wrong-nogroups' }, 'Send'), cancel))
   return form
 }
 
