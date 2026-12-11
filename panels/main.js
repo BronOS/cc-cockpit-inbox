@@ -309,8 +309,10 @@ function groupEl(g) {
     if (g.more > 0) box.append(el('div', { class: 'more cc-muted', text: `${g.more} more not shown: search or narrow by source` }))
     return box
   }
+  // The provider's special group (Filed: what it put away) has a dim header, so the groups that want a look lead.
   const d = el('details', { class: 'cc-group', open: g.open, 'data-group': g.id },
     el('summary', { class: 'cc-group-title', 'data-group': g.id }, ...head()))
+  if (g.special) d.classList.add('special')
   // Setting `open` while building fires a `toggle` too: only a change from what was drawn is the person's.
   d.addEventListener('toggle', () => {
     if (d.open === g.open) return
