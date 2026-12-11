@@ -252,9 +252,12 @@ function rowEl(r, groupId) {
     li.append(acts)
   }
   if (ui.menu === m.key) li.append(snoozeMenu(m.key))
-  if (ui.wrong && ui.wrong.key === m.key && m.rowActions.some((a) => a.id === 'wrong')) li.append(wrongFormEl(r, groupId))
   onRowClick(li, m.key, m.canOpen)
-  return li
+  // The open Wrong? form goes in a list item of its own under the row, at the list's full width: inside the row (a
+  // flex line that does not wrap) it became a narrow third column beside the badge and the text, under the row's
+  // action strip.
+  if (ui.wrong && ui.wrong.key === m.key && m.rowActions.some((a) => a.id === 'wrong')) return [li, el('li', { class: 'wrong-item' }, wrongFormEl(r, groupId))]
+  return [li]
 }
 
 function doneRowEl(e) {
@@ -282,7 +285,7 @@ function groupEl(g) {
     render()
   })
   const ul = el('ul', { class: 'cc-list', 'aria-label': g.name })
-  for (const r of g.rows) ul.append(rowEl(r, g.id))
+  for (const r of g.rows) ul.append(...rowEl(r, g.id))
   d.append(ul)
   if (g.more > 0) d.append(el('div', { class: 'more cc-muted', text: `${g.more} more not shown: search or narrow by source` }))
   return d
