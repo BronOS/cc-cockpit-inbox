@@ -206,6 +206,16 @@ function wrongFormEl(r, groupId) {
   return form
 }
 
+/** Wrong? opens the row's form with the keyboard in it (its group select), or closes it and goes back to the row. */
+function toggleWrong(key) {
+  ui.sel = key
+  ui.wrong = ui.wrong && ui.wrong.key === key ? null : { key }
+  render()
+  const first = ui.wrong && document.querySelector('.wrong-form select, .wrong-form input, .wrong-form textarea')
+  if (first) first.focus({ preventScroll: true })
+  else focusSel()
+}
+
 function rowEl(r, groupId) {
   const m = rowModel(r, Date.now(), annotatorNames, placementName)
   const li = rowShell(m.key, m, m.unread ? 'cc-unread' : '')
@@ -242,7 +252,7 @@ function rowEl(r, groupId) {
     const acts = el('span', { class: 'cc-row-actions' })
     for (const a of m.rowActions) {
       if (a.id === 'undo') acts.append(button(a.label, () => post('rowAction', { key: m.key, action: 'undo' }), `${a.label}: take back what ${placementName || 'it'} did`))
-      else acts.append(button(a.label, () => { ui.sel = m.key; ui.wrong = ui.wrong && ui.wrong.key === m.key ? null : { key: m.key }; render() }, 'Say where it belongs and what was wrong'))
+      else acts.append(button(a.label, () => toggleWrong(m.key), 'Say where it belongs and what was wrong'))
     }
     for (const a of m.actions) {
       if (a.own && a.id === 'done') acts.append(button('Done', () => done(m.key), 'Done (e): hidden until something new happens in it'))
