@@ -214,7 +214,8 @@ function placementLine(state) {
 function wrongForm(state, row, groupId, draft = {}) {
   const groups = arr(state && state.placement && state.placement.groups)
     .filter((g) => g && typeof g.id === 'string')
-    .map((g) => ({ id: g.id, name: str(g.name) || g.id }))
+    // `now` marks the row's own group: Send without a change records "it belongs where it is", so the select says so.
+    .map((g) => ({ id: g.id, name: str(g.name) || g.id, now: g.id === groupId }))
   const has = (id) => groups.some((g) => g.id === id)
   const group = has(draft.group) ? draft.group : has(groupId) ? groupId : groups.length ? groups[0].id : null
   const ticked = new Set(arr(draft.actions))

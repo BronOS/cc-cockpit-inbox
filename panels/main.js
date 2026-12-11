@@ -181,7 +181,7 @@ function wrongFormEl(r, groupId) {
     focusSel()
   })
   const select = el('select', { name: 'group', 'aria-label': 'It belongs in' })
-  for (const g of f.groups) select.append(el('option', { value: g.id, selected: g.id === f.group, text: g.name }))
+  for (const g of f.groups) select.append(el('option', { value: g.id, selected: g.id === f.group, text: g.now ? `${g.name} (now)` : g.name }))
   select.addEventListener('change', () => {
     f.group = select.value
     keep()

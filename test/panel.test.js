@@ -506,6 +506,7 @@ test('the page draws a summary as the main text with a teal marker, the original
     const state = { placement: { label: 'Secretary', groups: [{ id: 'act', name: 'To act on' }, { id: 'fyi', name: 'FYI' }] } }
     const row = { ...base, wrongChoices: [{ id: 'not:markRead', label: 'Mark read' }, { id: 'file', label: 'File' }] }
     const f = L.wrongForm(state, row, 'fyi', { key: 'k1' })
+    assert.deepEqual(f.groups.filter((g) => g.now).map((g) => g.id), ['fyi'], 'the row\'s own group is marked "(now)"')
     assert.equal(f.group, 'fyi')
     assert.deepEqual(f.choices.map((c) => c.on), [false, false])
     const g = L.wrongForm(state, row, '_unjudged', { key: 'k1', group: 'act', actions: ['file', 'nope'], note: 'x'.repeat(600), improve: true })
