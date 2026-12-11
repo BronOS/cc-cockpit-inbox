@@ -1,7 +1,7 @@
 {
   "id": "bronos.inbox",
   "name": "Inbox",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "api": 1,
   "main": "dist/host.js",
   "description": "One list of what needs you across Chat, Mail and Jira (any plugin that offers an inbox feed, version 2), placed in groups by your own rules (Jev questions included), with done, snooze, undo and search, and Calendar's agenda in a slot. Any plugin that annotates the inbox (inbox-annotate, version 1) can give rows a one-line summary and labels. A placement provider (inbox-placement, version 1: Secretary) can place the rows in its own groups with a summary and a reason, shown to the owner only. It reads the other plugins through their services and has no account of its own. Needs cc-cockpit 0.10.0.",
@@ -15,7 +15,9 @@
         "icon": "icons/inbox.svg",
         "entry": "panels/main.html",
         "defaultZone": "right",
-        "slots": ["agenda"]
+        "slots": [
+          "agenda"
+        ]
       }
     ],
     "cli": [
@@ -28,11 +30,23 @@
       }
     ],
     "skills": [
-      { "id": "inbox-source", "dir": "skills/inbox-source" },
-      { "id": "inbox-rules", "dir": "skills/inbox-rules" }
+      {
+        "id": "inbox-source",
+        "dir": "skills/inbox-source"
+      },
+      {
+        "id": "inbox-rules",
+        "dir": "skills/inbox-rules"
+      }
     ],
     "settings": {
-      "page": { "entry": "settings/index.html", "scopes": ["app", "project"] }
+      "page": {
+        "entry": "settings/index.html",
+        "scopes": [
+          "app",
+          "project"
+        ]
+      }
     }
   },
   "services": {
@@ -45,6 +59,9 @@
       "inbox-placement": 1,
       "jev": 1
     },
-    "collects": ["inbox-feed", "inbox-annotate"]
+    "collects": [
+      "inbox-feed",
+      "inbox-annotate"
+    ]
   }
 }
