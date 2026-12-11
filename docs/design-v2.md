@@ -346,8 +346,11 @@ interface Placement {
    `ctx.views.access(view)` both `owner`. The page sends two messages for them, `key` being Inbox's row key (never a
    ref the page builds):
    - `{ type: 'rowAction', key, action }`: a row action other than Wrong? (`undo` in v1);
-   - `{ type: 'wrong', key, group, actions, note, improve }`: the Wrong? form, `group` the provider group picked,
+   - `{ type: 'wrong', key, rev, group, actions, note, improve }`: the Wrong? form, `group` the provider group picked,
      `actions` the `wrongChoices` ids ticked, `note` the person's text, `improve` the "Improve with Claude" box.
+     `rev` is the version the row showed when the form opened (a placed row in the owner's state carries `rev`). It
+     is only a check: a form opened on another version (a reply came while it was open) is refused with a notice, and
+     the page closes the form itself once the row shows a newer one. The ref is still Inbox's own.
 
    Inbox turns them into `rowAction(ref, 'undo')` and `rowAction(ref, 'wrong', { group, actions, note, improve })`. The row must offer the action now (a judged placement at the current rev);
    Wrong?'s group must be one of the provider's, its actions all among the row's `wrongChoices`, its note is cut to

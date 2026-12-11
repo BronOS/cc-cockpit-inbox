@@ -35,6 +35,17 @@ const ui = {
   wrong: null,
 }
 let noticeTimer = null
+
+/** A line at the top of the panel for 8 seconds: the host's notices and the page's own. */
+function showNotice(text) {
+  ui.notice = text
+  clearTimeout(noticeTimer)
+  noticeTimer = setTimeout(() => {
+    ui.notice = null
+    gate.request()
+  }, 8000)
+  gate.request()
+}
 let searchTimer = null
 let searchSynced = false
 let model = null
@@ -157,7 +168,7 @@ function firstLineEl(m) {
 function wrongFormEl(r, groupId) {
   const f = wrongForm(state, r, groupId, ui.wrong)
   const keep = () => {
-    ui.wrong = { key: f.key, group: f.group, actions: f.choices.filter((c) => c.on).map((c) => c.id), note: f.note, improve: f.improve }
+    ui.wrong = { key: f.key, rev: f.rev, group: f.group, actions: f.choices.filter((c) => c.on).map((c) => c.id), note: f.note, improve: f.improve }
   }
   keep()
   // The words are the approved mock-up's (wrong.html); what the form sends is the same one 'wrong' message.
@@ -413,6 +424,11 @@ function render() {
   if (ui.menu && !keys.includes(ui.menu)) ui.menu = null
 
   if (ui.wrong && !keys.includes(ui.wrong.key)) ui.wrong = null
+  // A new version of the item came while the form was open: what was entered judged the old one.
+  if (wrongStale(model, ui.wrong)) {
+    ui.wrong = null
+    showNotice('The item changed while the Wrong? form was open: open it again to say what was wrong now.')
+  }
 
   renderChips()
   for (const line of sourceLines(state, ui.filter)) lines.append(el('div', { class: 'cc-error-line', text: line }))
@@ -526,15 +542,7 @@ ccPanel.onMessage((m) => {
       }
     }
     gate.request()
-  } else if (m.type === 'notice' && typeof m.text === 'string') {
-    ui.notice = m.text
-    clearTimeout(noticeTimer)
-    noticeTimer = setTimeout(() => {
-      ui.notice = null
-      gate.request()
-    }, 8000)
-    gate.request()
-  }
+  } else if (m.type === 'notice' && typeof m.text === 'string') showNotice(m.text)
 })
 
 // Another window may have marked something done: ask for the shared state again when seen.
