@@ -66,6 +66,8 @@ function createPlacement(services, opts = {}) {
   let error = null
   let buffer = null
   let overflow = false
+  // A `sync` arrived while a snapshot was pending: the full memory push is owed (see onEvent).
+  let syncSeen = false
   let pending = null
   let retries = 0
   let retryTimer = null
@@ -195,6 +197,9 @@ function createPlacement(services, opts = {}) {
       if (c.event === 'sync' && c.value) {
         buffer = [c]
         overflow = false
+        // Kept past an overflow (which drops the buffer, this sync too): the provider still restarted, so it still gets
+        // the whole memory once the snapshot it is asked again for answers.
+        syncSeen = true
         return
       }
       if (buffer.length >= MAX_BUFFER) {
@@ -261,8 +266,12 @@ function createPlacement(services, opts = {}) {
       for (const c of buffered) apply(c)
       const nowLoaded = loaded
       changed()
-      // The first full set, or a `sync` that came while the snapshot was pending (see fullSet).
-      if ((first && nowLoaded) || buffered.some((c) => c.event === 'sync' && c.value)) fullSet()
+      // The first full set, or a `sync` that came while a snapshot was pending (see fullSet), even one an overflow
+      // dropped since.
+      if ((first && nowLoaded) || (syncSeen && nowLoaded)) {
+        syncSeen = false
+        fullSet()
+      }
       if (!again) retries = 0
       else if (retries === 0) {
         retries = 1

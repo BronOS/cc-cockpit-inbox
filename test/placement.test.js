@@ -524,3 +524,22 @@ test('Wrong? opened on a stale verdict: refused once the judged one lands at the
   assert.equal(sent(), 2)
   inbox.dispose()
 })
+
+test('a sync buffered during a snapshot still gets the full memory push when a flood then drops the buffer', T, async () => {
+  const { MAX_BUFFER } = require('../dist/lib/placement')
+  const { ctx, pl, store, seen } = setup()
+  store.poll()
+  await settle()
+  assert.deepEqual(seen.loaded, ['bronos.secretary'])
+  // A second snapshot held open; meanwhile the provider restarts (its sync) and then floods.
+  const release = pl.hold()
+  const done = store.snapshot()
+  ctx.emitPlacement('bronos.secretary', 'sync', { groups: GROUPS, placements: [P('m1')], status: { text: 'on' } })
+  for (let i = 0; i <= MAX_BUFFER; i++) ctx.emitPlacement('bronos.secretary', 'placement', P('f' + i))
+  await settle()
+  release()
+  await done
+  await settle()
+  assert.equal(seen.loaded.length, 2, 'the restart still gets the whole memory: ' + JSON.stringify(seen.loaded))
+  store.dispose()
+})
