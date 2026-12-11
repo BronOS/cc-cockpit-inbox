@@ -880,7 +880,11 @@ function createInbox(ctx, opts = {}) {
           // annotator's, never that summary.
           const judged = r.pl && r.pl.state === 'judged' ? r.pl : null
           const placed = view.active ? { unjudged: !judged, line: judged ? judged.summary || null : r.item.line || null } : {}
-          rows.push({ item: r.item, group: g.id, groupName: g.name, jevPending: r.placement.jev === 'pending', ...placed })
+          // A stale row sits in its old verdict's group; the event names the group it has now, which is none yet.
+          const asUnjudged = view.active && r.pl && !judged
+          const un = asUnjudged ? view.placed.find((x) => x.id === UNJUDGED) : null
+          const group = asUnjudged ? { group: UNJUDGED, groupName: un ? un.name : UNJUDGED_NAME } : { group: g.id, groupName: g.name }
+          rows.push({ item: r.item, ...group, jevPending: r.placement.jev === 'pending', ...placed })
         }
       }
       const hidden = []

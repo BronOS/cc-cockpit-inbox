@@ -479,6 +479,7 @@ test('the inbox service while active: a stale placement (the old rev\'s verdict)
   const s2 = ctx.news().find((e) => e.key.split(':')[1] === 's2')
   assert.ok(s2, 'it goes out after the wait')
   assert.notEqual(s2.line, 'OLD summary two')
+  assert.deepEqual([s2.group, s2.groupName], ['_unjudged', 'Not judged yet'], 'not the old verdict\'s group')
   inbox.dispose()
 })
 
