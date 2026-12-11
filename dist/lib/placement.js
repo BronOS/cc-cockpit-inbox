@@ -37,7 +37,8 @@ const sigOf = (p) => (p ? JSON.stringify(p) : '')
 /**
  * The store over `services` (`ctx.services`, which has `use` and `provider`: the host checks before it makes
  * one). `opts`: `log`, `callMs`, `now`, `timers`, `isLive(key)`, `onChange()` (something the build reads changed),
- * `onLoaded(pluginId)` (a picked provider's first snapshot answered: the host's full `memory` push). `use` throws on
+ * `onLoaded(pluginId)` (a picked provider's full set arrived: its first snapshot answered, or any `sync`, which a provider
+ * sends at its start, so a reload too: the host's full `memory` push). `use` throws on
  * an app that refuses the name: the caller catches it and runs without placement.
  */
 function createPlacement(services, opts = {}) {
@@ -204,6 +205,20 @@ function createPlacement(services, opts = {}) {
       return
     }
     if (apply(c)) changed()
+    if (c.event === 'sync' && c.value) fullSet()
+  }
+
+  /**
+   * A full set arrived outside a first snapshot: a `sync`. The provider sends one when it starts, so this is also how a
+   * reload shows (its memory was in that run's memory only), and how placement goes active when the first snapshot
+   * failed. Either way it gets Inbox's whole memory again (`onLoaded`); without it every later diff push was skipped.
+   */
+  function fullSet() {
+    try {
+      onLoaded(pluginId)
+    } catch (e) {
+      log.warn(`placement: loaded callback: ${why(e)}`)
+    }
   }
 
   /** Ask the provider in force for its full set; events meanwhile are buffered. Never rejects. */
@@ -246,13 +261,8 @@ function createPlacement(services, opts = {}) {
       for (const c of buffered) apply(c)
       const nowLoaded = loaded
       changed()
-      if (first && nowLoaded) {
-        try {
-          onLoaded(pluginId)
-        } catch (e) {
-          log.warn(`placement: loaded callback: ${why(e)}`)
-        }
-      }
+      // The first full set, or a `sync` that came while the snapshot was pending (see fullSet).
+      if ((first && nowLoaded) || buffered.some((c) => c.event === 'sync' && c.value)) fullSet()
       if (!again) retries = 0
       else if (retries === 0) {
         retries = 1

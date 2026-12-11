@@ -1009,6 +1009,35 @@ test('the inbox service: groups() is the set in force with Rest last; an app wit
     inbox.dispose()
   })
 
+  test('memory: a provider that went active by its sync (the snapshot failed), or restarted (a new sync), gets the whole memory again', T, async () => {
+    const { fakePlacement } = require('./fakes')
+    const pl = fakePlacement({ groups: PF.GROUPS, placements: [], status: { text: 'on' } })
+    pl.throwOn = 'snapshot'
+    const { ctx, inbox } = await PF.active({
+      items: [PF.item2('a1'), PF.item2('a2')],
+      pl,
+      prepare: (c) => c.appStorage.map.set(storageKey('bronos.mail', 'a1'), doneEntry('a1', NOW - 1000)),
+    })
+    assert.deepEqual(memoryCalls(pl), [], 'no full set yet: nothing pushed')
+    pl.throwOn = null
+    const SYNC = { groups: PF.GROUPS, placements: [], status: { text: 'on' } }
+    ctx.emitPlacement('bronos.secretary', 'sync', SYNC)
+    await PF.settle()
+    const one = { source: 'bronos.mail', id: 'a1', rev: 'a1-r1', kind: 'done', at: NOW - 1000 }
+    assert.deepEqual(memoryCalls(pl), [{ entries: [one], full: true }], 'active by its sync: the whole memory')
+    // Diffs follow (they were skipped for good before).
+    await ctx.sendPanel({ type: 'done', key: keyOf('bronos.mail', 'a2') }, OWNER)
+    await PF.settle()
+    assert.deepEqual(memoryCalls(pl).at(-1).entries.map((e) => [e.id, e.kind]), [['a2', 'done']])
+    // The provider reloaded (its memory gone): its start sync gets the whole memory again.
+    ctx.emitPlacement('bronos.secretary', 'sync', SYNC)
+    await PF.settle()
+    const last = memoryCalls(pl).at(-1)
+    assert.equal(last.full, true)
+    assert.deepEqual(last.entries.map((e) => e.id).sort(), ['a1', 'a2'])
+    inbox.dispose()
+  })
+
   test('memory: a failed push holds diffs for a minute, then the next carries what was not taken; never a loop', T, async () => {
     const { ctx, pl, clock, inbox } = await PF.active({ items: [PF.item2('a1'), PF.item2('a2')] })
     pl.throwOn = 'memory'

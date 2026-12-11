@@ -325,7 +325,8 @@ interface Placement {
 4. The active provider's own annotations (if it also annotates) are not read, line or labels; another annotator's
    labels count, and its line shows only on a row with no summary.
 5. Done, snooze and undo stay Inbox's. Search also covers `summary` and `why`, in the owner's state only. After the
-   provider's first snapshot Inbox sends its memory (`full`), after that the changes: Done, snooze, undo, Back to
+   provider's first full set (its first snapshot, or a `sync`) and after every `sync` since (a provider sends one at
+   its start, so a reload gets it again) Inbox sends its memory (`full`), after that the changes: Done, snooze, undo, Back to
    Inbox, a done item back on a new rev (`none` at that rev). A failed call is logged at most once a minute and holds
    the changes for a minute; the next push carries them. Never a loop.
 6. Validation as for annotations: caps cut, a bad key, rev or state refused whole, unknown fields dropped, bidi and
