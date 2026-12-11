@@ -225,7 +225,9 @@ function wrongForm(state, row, groupId, draft = {}) {
     .map((c) => ({ id: c.id, label: str(c.label) || c.id, on: ticked.has(c.id) }))
   // `rev`: the version the form was opened for (kept in the draft from its first draw), sent with the form.
   const rev = str(draft.rev) || (row ? str(row.rev) : '')
-  return { key: row ? row.key : null, rev, groups, group, choices, note: str(draft.note).slice(0, 500), improve: draft.improve === true }
+  // `stale`: whether the verdict it was opened on was the old rev's stand-in (kept like `rev`).
+  const stale = typeof draft.stale === 'boolean' ? draft.stale : Boolean(row && row.stale === true)
+  return { key: row ? row.key : null, rev, stale, groups, group, choices, note: str(draft.note).slice(0, 500), improve: draft.improve === true }
 }
 
 /**
@@ -244,7 +246,7 @@ function noteKind(text) {
 
 /** What the form sends: the host checks every field again against what it holds for the row. */
 function wrongMessage(form) {
-  return { type: 'wrong', key: form.key, rev: form.rev, group: form.group, actions: form.choices.filter((c) => c.on).map((c) => c.id), note: form.note, improve: form.improve }
+  return { type: 'wrong', key: form.key, rev: form.rev, stale: form.stale === true, group: form.group, actions: form.choices.filter((c) => c.on).map((c) => c.id), note: form.note, improve: form.improve }
 }
 
 /**
@@ -254,7 +256,7 @@ function wrongMessage(form) {
  */
 function wrongStale(model, wrong) {
   if (!wrong || !wrong.rev || !model) return false
-  for (const g of arr(model.groups)) for (const r of arr(g.rows)) if (r && r.key === wrong.key) return str(r.rev) !== wrong.rev
+  for (const g of arr(model.groups)) for (const r of arr(g.rows)) if (r && r.key === wrong.key) return str(r.rev) !== wrong.rev || (typeof wrong.stale === 'boolean' && wrong.stale !== (r.stale === true))
   return false
 }
 

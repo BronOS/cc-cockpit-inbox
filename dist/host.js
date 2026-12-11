@@ -556,7 +556,9 @@ function createInbox(ctx, opts = {}) {
     }
     // `rev`: the version the row shows, so an open Wrong? form can tell the item changed under it (the page closes it,
     // and the host refuses a 'wrong' naming another rev; the ref is still built from Inbox's own copy).
-    const out = rowOut(r.key, r.item, { ...marks, ...placedFields(r.pl), rev: r.item.rev }, fit)
+    // `stale`: the verdict shown is the old rev's stand-in; a judged one at the same rev is another verdict, so a form
+    // opened on the stand-in closes when it lands (as for a new rev).
+    const out = rowOut(r.key, r.item, { ...marks, ...placedFields(r.pl), rev: r.item.rev, ...(r.pl.state === 'stale' ? { stale: true } : {}) }, fit)
     if (r.pl.summary) {
       delete out.line
       delete out.lineBy
@@ -1315,7 +1317,7 @@ function createInbox(ctx, opts = {}) {
     if (!offered) return notice('That row changed meanwhile: try again.', from)
     // The form was filled in for the version the row showed when it opened: a new reply since (a new rev) is not what
     // the person judged, so the correction is not sent to it.
-    if (action === 'wrong' && m.rev !== it.rev) return notice('The item changed while the Wrong? form was open: open it again to say what was wrong now.', from)
+    if (action === 'wrong' && (m.rev !== it.rev || (m.stale === true) !== (pl.state === 'stale'))) return notice('The item changed while the Wrong? form was open: open it again to say what was wrong now.', from)
     const ref = { source: it.source, id: it.id, rev: it.rev }
     let reply
     if (action === 'wrong') {

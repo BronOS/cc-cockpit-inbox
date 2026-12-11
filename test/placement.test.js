@@ -498,3 +498,28 @@ test('the inbox service while active: a new row waits for a judged placement, it
   assert.deepEqual(ctx.news().map((e) => [e.key.split(':')[1], e.group, e.groupName]), [['n1', 'act', 'To act on'], ['n2', '_unjudged', 'Not judged yet']])
   inbox.dispose()
 })
+
+test('Wrong? opened on a stale verdict: refused once the judged one lands at the same rev; the row says stale until then', T, async () => {
+  const W = { rowActions: [{ id: 'wrong', label: 'Wrong?' }] }
+  const { ctx, pl, inbox } = await active({ items: [item2('s1')], sync: { groups: GROUPS, placements: [P('s1', { state: 'stale', extra: W })] } })
+  const OWNER = { view: 'desktop', access: 'owner' }
+  assert.equal(rowIn(stateOf(ctx, 'desktop'), 's1').stale, true)
+  assert.equal('stale' in rowIn(stateOf(ctx, 'web:1'), 's1'), false, 'never on a guest row')
+  const key = rowIn(stateOf(ctx, 'desktop'), 's1').key
+  await ctx.sendPanel({ type: 'wrong', key, rev: 's1-r1', stale: true, group: 'fyi' }, OWNER)
+  await settle()
+  const sent = () => pl.calls.filter((c) => c[0] === 'rowAction').length
+  assert.equal(sent(), 1, 'still the stand-in: accepted')
+  ctx.emitPlacement('bronos.secretary', 'placement', P('s1', { extra: W }))
+  await settle()
+  assert.equal('stale' in rowIn(stateOf(ctx, 'desktop'), 's1'), false)
+  await ctx.sendPanel({ type: 'wrong', key, rev: 's1-r1', stale: true, group: 'fyi' }, OWNER)
+  await settle()
+  assert.equal(sent(), 1, 'the form judged the stand-in: refused')
+  const notices = ctx.postsTo('desktop').filter((m) => m.type === 'notice').map((m) => m.text)
+  assert.ok(notices.some((t) => /changed while the Wrong\? form was open/.test(t)), JSON.stringify(notices))
+  await ctx.sendPanel({ type: 'wrong', key, rev: 's1-r1', stale: false, group: 'fyi' }, OWNER)
+  await settle()
+  assert.equal(sent(), 2)
+  inbox.dispose()
+})
