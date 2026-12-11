@@ -313,7 +313,8 @@ interface Placement {
    handle has no provider-change event; a read that throws is none). Not active: exactly 0.5.0 (`test/golden.test.js`
    compares the posted bytes with a run recorded on 0.5.0). A pick change drops everything held and asks `snapshot()`;
    an old provider's late answer is dropped.
-2. Active: Not judged yet (reserved id `_unjudged`, never collapsed, counted in the badge) first, then the provider's
+2. Active: Not judged yet (reserved id `_unjudged`, never collapsed, counted in the badge, left out of the page while it
+   has no row, as 0.5.0's page drops every empty group) first, then the provider's
    groups, then Inbox's Rest unless the provider named `rest`. A judged or stale placement at the item's current rev
    naming a group of the latest set places the row. Any other row (pending, none, an old rev, an unknown group) is
    placed by Inbox's rules: a rule to Rest (or to a group since deleted) sends it to Rest, any other rule or none to
@@ -335,7 +336,13 @@ interface Placement {
    provider group, placement, summary, `why`, note, row action or status reaches a guest. Notices go to the clicking
    view; the status line is in the owner's state only (never the panel header); the badge is one count for all.
 8. `rowAction` and Wrong? reach the provider only from an owner view: the listener's `from.access` and
-   `ctx.views.access(view)` both `owner`. The row must offer the action now (a judged placement at the current rev);
+   `ctx.views.access(view)` both `owner`. The page sends two messages for them, `key` being Inbox's row key (never a
+   ref the page builds):
+   - `{ type: 'rowAction', key, action }`: a row action other than Wrong? (`undo` in v1);
+   - `{ type: 'wrong', key, group, actions, note, improve }`: the Wrong? form, `group` the provider group picked,
+     `actions` the `wrongChoices` ids ticked, `note` the person's text, `improve` the "Improve the instructions" box.
+
+   Inbox turns them into `rowAction(ref, 'undo')` and `rowAction(ref, 'wrong', { group, actions, note, improve })`. The row must offer the action now (a judged placement at the current rev);
    Wrong?'s group must be one of the provider's, its actions all among the row's `wrongChoices`, its note is cut to
    500 with controls and bidi characters stripped. Anything else is dropped and logged by a fixed category.
 9. The `inbox` service: `groups()` is `[Not judged yet, …the provider's groups, Rest]`; the `new` event waits up

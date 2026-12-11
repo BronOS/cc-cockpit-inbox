@@ -481,6 +481,20 @@ test('the page draws a summary as the main text with a teal marker, the original
     assert.deepEqual(v.groups.map((g) => [g.id, g.open, g.today, g.special, g.notJudged]), [['_unjudged', true, undefined, undefined, true], ['act', true, 4, undefined, undefined], ['fyi', false, undefined, true, undefined]])
   })
 
+  test('groups: an empty Not judged yet is left out, as every empty group (0.5.0 drew none)', T, () => {
+    const g = (id, n, o = {}) => ({ id, name: id, collapsed: false, count: n, rows: Array.from({ length: n }, (_, i) => ({ ...base, key: id + i })), ...o })
+    const sources = [{ pluginId: 'bronos.mail', loaded: true }]
+    const v = L.viewModel({ groups: [g('_unjudged', 0, { name: 'Not judged yet', notJudged: true }), g('act', 1), g('fyi', 0)], sources }, { filter: 'all' })
+    assert.deepEqual(v.groups.map((x) => x.id), ['act'])
+    // Nothing anywhere: inbox zero, no Not judged yet header.
+    const z = L.viewModel({ groups: [g('_unjudged', 0, { name: 'Not judged yet', notJudged: true }), g('act', 0)], sources }, { filter: 'all' })
+    assert.deepEqual(z.groups, [])
+    assert.notEqual(z.empty, null)
+    // A source chip that leaves Not judged yet with none of its rows drops it too.
+    const f = L.viewModel({ groups: [g('_unjudged', 1, { name: 'Not judged yet', notJudged: true }), g('act', 1, { rows: [{ ...base, key: 'c1', source: 'bronos.chat' }] })], sources: [...sources, { pluginId: 'bronos.chat', loaded: true }] }, { filter: 'bronos.chat' })
+    assert.deepEqual(f.groups.map((x) => x.id), ['act'])
+  })
+
   test('the status chip: the owner\'s state only', T, () => {
     assert.equal(L.placementLine({ placement: { label: 'Secretary', status: 'on · 2 would-do' } }), 'Secretary: on · 2 would-do')
     assert.equal(L.placementLine({ placement: { label: 'Secretary', status: '' } }), 'Secretary')
