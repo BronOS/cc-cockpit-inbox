@@ -191,7 +191,8 @@ function rowModel(r, now, labels = new Map(), placementLabel = '') {
       .filter((a) => a && (a.id === 'wrong' || a.id === 'undo'))
       .map((a) => ({ id: a.id, label: str(a.label) || (a.id === 'wrong' ? 'Wrong?' : 'Undo') })),
     wrongChoices: arr(r.wrongChoices).filter((c) => c && typeof c.id === 'string').map((c) => ({ id: c.id, label: str(c.label) || c.id })),
-    // A row in Not judged yet: drawn as a plain row (the source's preview or an annotator's line), nothing more.
+    // A row in Not judged yet: drawn as a plain row (the source's preview or an annotator's line). Its only provider
+    // part is a pending placement's notes ("model answer unusable"), owner's state only, drawn as the notes above.
     notJudged: r.notJudged === true,
   }
 }

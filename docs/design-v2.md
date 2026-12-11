@@ -320,7 +320,9 @@ interface Placement {
    naming a group of the latest set places the row. Any other row (pending, none, an old rev, an unknown group) is
    placed by Inbox's rules: a rule to Rest (or to a group since deleted) sends it to Rest, any other rule or none to
    Not judged yet, ordered by the position of the rule's group in Inbox's own list, then time. Such a row is drawn as
-   a plain row: the source's preview or an annotator's line, its rule's reason.
+   a plain row: the source's preview or an annotator's line, its rule's reason. In the owner's state, a Not judged
+   yet row whose placement is `pending` at the item's current rev also shows that placement's `notes` as chips (the
+   provider's word on why there is no verdict yet, such as "model answer unusable" when its model failed for good).
 3. Within a provider group: score descending, unscored after, then time. A score-only change re-sorts.
 4. The active provider's own annotations (if it also annotates) are not read, line or labels; another annotator's
    labels count, and its line shows only on a row with no summary.
