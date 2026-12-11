@@ -69,8 +69,12 @@
       .inbox-row .orig { overflow: hidden; font-size: var(--cc-text-s); color: var(--cc-fg-subtle); text-overflow: ellipsis; white-space: nowrap; }
       .inbox-row .orig::before { content: '↳ '; }
       .inbox-row .labels { display: flex; flex-wrap: wrap; gap: var(--cc-space-1); margin-top: 2px; }
-      /* The placement provider's part: the reason as one dim line, the deadline beside the time, notes as chips. */
-      .inbox-row .why { overflow: hidden; font-size: var(--cc-text-s); color: var(--cc-fg-subtle); text-overflow: ellipsis; white-space: nowrap; }
+      /* The placement provider's part: the reason as a dim line (two at most), the deadline beside the time, notes as chips. */
+      /* Up to 2 lines (a reason runs to 20 words; one line cut most of them, and the hover with the rest is out of the
+         keyboard's reach). */
+      .inbox-row .why { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--cc-text-s); color: var(--cc-fg-subtle); }
+      .inbox-row .undo-line { display: flex; gap: var(--cc-space-1); margin-top: var(--cc-space-1); }
+      .inbox-row .undo-line button { height: 22px; padding: 0 var(--cc-space-2); font-size: var(--cc-text-s); }
       .inbox-row .due { flex: none; font-size: var(--cc-text-s); color: var(--cc-accent); }
       .inbox-row .labels .cc-chip.note { color: var(--cc-fg-muted); font-style: italic; }
       /* A note's kind (rowlogic noteKind) in its own colour, on theme tokens: would do yellow, would start a session
@@ -81,10 +85,12 @@
       .inbox-row .labels .cc-chip.note-refused { --note: var(--cc-project-red); }
       .inbox-row .labels .cc-chip.note-cap { --note: var(--cc-project-orange); }
       .cc-group-title .today { font-weight: 400; font-size: var(--cc-text-s); }
+      .cc-group.special > .cc-group-title { color: var(--cc-fg-subtle); }
       .placement-line { padding: var(--cc-space-2) var(--cc-space-2) 0; font-size: var(--cc-text-s); }
       .placement-line[hidden] { display: none; }
       /* The Wrong? form, in a list item of its own under its row (indented to the row's text, the whole width). */
       .wrong-item { padding: 0 var(--cc-space-2) var(--cc-space-2) var(--cc-space-3); }
+      .wrong-title { font-weight: 600; }
       .wrong-help { margin: 0; color: var(--cc-fg-muted); font-size: var(--cc-text-s); }
       .wrong-form { display: flex; flex-direction: column; gap: var(--cc-space-1); padding: var(--cc-space-2); border: 1px solid var(--cc-border); border-radius: var(--cc-radius-m); background: var(--cc-surface-2); cursor: default; }
       .wrong-form .line { display: flex; align-items: center; gap: var(--cc-space-2); }

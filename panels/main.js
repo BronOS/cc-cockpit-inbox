@@ -160,7 +160,8 @@ function wrongFormEl(r, groupId) {
     ui.wrong = { key: f.key, group: f.group, actions: f.choices.filter((c) => c.on).map((c) => c.id), note: f.note, improve: f.improve }
   }
   keep()
-  const form = el('form', { class: 'wrong-form', 'aria-label': 'Wrong?' })
+  // The words are the approved mock-up's (wrong.html); what the form sends is the same one 'wrong' message.
+  const form = el('form', { class: 'wrong-form', 'aria-labelledby': 'wrong-title' }, el('div', { id: 'wrong-title', class: 'wrong-title', text: 'What should have happened?' }))
   // A click or a key in the form is the form's, never the row's (the row click opens the item).
   form.addEventListener('click', (ev) => ev.stopPropagation())
   // Esc anywhere in the form is Cancel (the page's key handler skips fields, so Esc in the note or the select did
@@ -180,17 +181,17 @@ function wrongFormEl(r, groupId) {
     render()
     focusSel()
   })
-  const select = el('select', { name: 'group', 'aria-label': 'It belongs in' })
+  const select = el('select', { name: 'group', 'aria-label': 'Right group' })
   for (const g of f.groups) select.append(el('option', { value: g.id, selected: g.id === f.group, text: g.now ? `${g.name} (now)` : g.name }))
   select.addEventListener('change', () => {
     f.group = select.value
     keep()
   })
-  form.append(el('label', { class: 'line' }, el('span', { text: 'It belongs in' }), select))
+  form.append(el('label', { class: 'line' }, el('span', { text: 'Right group' }), select))
   // With no groups from the provider the select is empty and Send stays off: say why, and tie it to Send.
   if (!f.groups.length) form.append(el('p', { id: 'wrong-nogroups', class: 'wrong-help', text: `${placementName || 'The sorter'} has no groups to choose from: check its instructions.` }))
   if (f.choices.length) {
-    const box = el('fieldset', { class: 'choices' }, el('legend', { class: 'cc-muted', text: 'Wrong actions' }))
+    const box = el('fieldset', { class: 'choices' }, el('legend', { class: 'cc-muted', text: 'Actions' }))
     for (const c of f.choices) {
       const cb = el('input', { type: 'checkbox', name: `c:${c.id}`, checked: c.on })
       cb.addEventListener('change', () => {
@@ -213,12 +214,12 @@ function wrongFormEl(r, groupId) {
     f.improve = improve.checked
     keep()
   })
-  form.append(el('label', { class: 'check' }, improve, 'Improve the instructions from this'))
+  form.append(el('label', { class: 'check' }, improve, 'Improve with Claude'))
   // Both buttons carry a name: a redraw puts the focus back on the form's control with the same name (render's
   // `inForm`), and without one the focus fell to the row on each state message or 15 s tick.
   const cancel = button('Cancel', () => { ui.wrong = null; render(); focusSel() }, 'Close without sending', 'cc-ghost')
   cancel.name = 'cancel'
-  form.append(el('div', { class: 'buttons' }, el('button', { type: 'submit', name: 'send', class: 'cc-primary', disabled: f.group ? undefined : true, 'aria-describedby': f.groups.length ? undefined : 'wrong-nogroups' }, 'Send'), cancel))
+  form.append(el('div', { class: 'buttons' }, el('button', { type: 'submit', name: 'send', class: 'cc-primary', disabled: f.group ? undefined : true, 'aria-describedby': f.groups.length ? undefined : 'wrong-nogroups' }, 'Save as a case'), cancel))
   return form
 }
 
@@ -255,7 +256,7 @@ function rowEl(r, groupId) {
   if (m.meta || m.marks.length || m.reason) main.append(meta)
   if (!chatSummary) for (const s of summary) if (s) main.append(s)
   if (m.preview) main.append(el('span', { class: 'preview cc-muted', text: m.preview }))
-  // The placement provider's reason, one dim line.
+  // The placement provider's reason, a dim line (two at most; the hover keeps the whole text).
   if (m.why) main.append(el('span', { class: 'why', text: m.why, title: m.why }))
   if (m.labels.length || m.notes.length) {
     const labels = el('span', { class: 'labels' })
@@ -263,20 +264,24 @@ function rowEl(r, groupId) {
     for (const l of m.labels) labels.append(el('span', { class: 'cc-chip', text: l }))
     main.append(labels)
   }
+  // A row the provider acted on (it offers Undo: filed, marked read) shows Undo and Wrong? as a line of its own, as the
+  // approved mock-up does: undoing is the first thing a person looks for there, and a hover strip hides it. The strip
+  // then leaves those two out, so no button is there twice.
+  const undo = m.rowActions.find((a) => a.id === 'undo')
+  const wrong = m.rowActions.find((a) => a.id === 'wrong')
+  const undoBtn = (a) => button(a.label, () => post('rowAction', { key: m.key, action: 'undo' }), `${a.label}: take back what ${placementName || 'it'} did`)
+  const wrongBtn = (a, cls) => button(a.label, () => toggleWrong(m.key), 'Say where it belongs and what was wrong', cls)
+  if (undo) main.append(el('span', { class: 'undo-line' }, undoBtn(undo), wrong ? wrongBtn(wrong, 'cc-ghost') : null))
   li.append(main)
-  if (m.actions.length || m.rowActions.length) {
-    const acts = el('span', { class: 'cc-row-actions' })
-    for (const a of m.rowActions) {
-      if (a.id === 'undo') acts.append(button(a.label, () => post('rowAction', { key: m.key, action: 'undo' }), `${a.label}: take back what ${placementName || 'it'} did`))
-      else acts.append(button(a.label, () => toggleWrong(m.key), 'Say where it belongs and what was wrong'))
-    }
-    for (const a of m.actions) {
-      if (a.own && a.id === 'done') acts.append(button('Done', () => done(m.key), 'Done (e): hidden until something new happens in it'))
-      else if (a.own && a.id === 'snooze') acts.append(button('Snooze', () => { ui.sel = m.key; ui.menu = ui.menu === m.key ? null : m.key; render() }, 'Snooze (s)'))
-      else acts.append(button(a.label, () => post('act', { key: m.key, action: a.id }), `${a.label} in ${m.source}`))
-    }
-    li.append(acts)
+  // The strip: the item's own Done and Snooze, the source's actions, then Wrong? (the mock-up's order).
+  const strip = []
+  for (const a of m.actions) {
+    if (a.own && a.id === 'done') strip.push(button('Done', () => done(m.key), 'Done (e): hidden until something new happens in it'))
+    else if (a.own && a.id === 'snooze') strip.push(button('Snooze', () => { ui.sel = m.key; ui.menu = ui.menu === m.key ? null : m.key; render() }, 'Snooze (s)'))
+    else strip.push(button(a.label, () => post('act', { key: m.key, action: a.id }), `${a.label} in ${m.source}`))
   }
+  if (!undo && wrong) strip.push(wrongBtn(wrong))
+  if (strip.length) li.append(el('span', { class: 'cc-row-actions' }, ...strip))
   if (ui.menu === m.key) li.append(snoozeMenu(m.key))
   onRowClick(li, m.key, m.canOpen)
   // The open Wrong? form goes in a list item of its own under the row, at the list's full width: inside the row (a
@@ -309,8 +314,10 @@ function groupEl(g) {
     if (g.more > 0) box.append(el('div', { class: 'more cc-muted', text: `${g.more} more not shown: search or narrow by source` }))
     return box
   }
+  // The provider's special group (Filed: what it put away) has a dim header, so the groups that want a look lead.
   const d = el('details', { class: 'cc-group', open: g.open, 'data-group': g.id },
     el('summary', { class: 'cc-group-title', 'data-group': g.id }, ...head()))
+  if (g.special) d.classList.add('special')
   // Setting `open` while building fires a `toggle` too: only a change from what was drawn is the person's.
   d.addEventListener('toggle', () => {
     if (d.open === g.open) return
