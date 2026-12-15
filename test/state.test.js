@@ -12,11 +12,8 @@ const NOW = Date.parse('2026-11-03T12:42:00+01:00')
 const MIN = 60000
 const HOUR = 60 * MIN
 const row = (id, rev = 'r1', pluginId = 'bronos.mail') => ({ pluginId, id, rev, title: `T ${id}`, badge: 'MAIL' })
-const look = (st, now, r, bonus = 500) => {
-  const v = st.view(now, bonus)
-  const k = rankKey(r.pluginId, r.id)
-  return { hidden: v.hidden(k, r), extra: v.extra(k, r), back: v.back(k, r) }
-}
+const v2 = (id, rev = 'r1', source = 'bronos.mail', title = `T ${id}`) => ({ source, id, rev, title })
+const look = (st, now, r) => st.status(v2(r.id, r.rev, r.pluginId), now)
 
 test('storage keys fit the store rule; ids that do not are hashed', () => {
   assert.equal(storageKey('bronos.mail', 'abc123'), 'st:bronos.mail:abc123')
@@ -26,21 +23,13 @@ test('storage keys fit the store rule; ids that do not are hashed', () => {
   assert.match(storageKey('p', 'x'.repeat(150)), /^st:h/)
 })
 
-test('done hides while the rev is the same; a new rev brings it back marked', async () => {
-  const st = createState(fakeAppStorage())
-  await st.done(row('a'), NOW)
-  assert.deepEqual(look(st, NOW, row('a')), { hidden: true, extra: 0, back: false })
-  assert.deepEqual(look(st, NOW, row('a', 'r2')), { hidden: false, extra: 0, back: true })
-  // The setting off: done stays done.
-  assert.equal(st.view(NOW, 500, { doneReturns: false }).hidden(rankKey('bronos.mail', 'a'), row('a', 'r2')), true)
-})
-
-test('snooze until a time: hidden before, back with the bonus after, for the rest of that day only', async () => {
+test('snooze until a time: hidden before, back after; a read or label change does not wake it', async () => {
   const st = createState(fakeAppStorage())
   await st.snooze(row('a'), NOW + HOUR, NOW)
-  assert.equal(look(st, NOW + 59 * MIN, row('a')).hidden, true)
-  assert.deepEqual(look(st, NOW + HOUR, row('a')), { hidden: false, extra: 500, back: false })
-  assert.deepEqual(look(st, NOW + 12 * HOUR, row('a')), { hidden: false, extra: 0, back: false })
+  assert.deepEqual(look(st, NOW + 59 * MIN, row('a')), { hidden: true, back: false })
+  assert.deepEqual(st.status({ ...v2('a'), read: true, labels: ['x'] }, NOW + MIN), { hidden: true, back: false })
+  assert.deepEqual(look(st, NOW + HOUR, row('a')), { hidden: false, back: true })
+  assert.deepEqual(st.status(v2('other'), NOW), { hidden: false, back: false })
 })
 
 test('snooze until it changes; a new reply also wakes a timed snooze early', async () => {
@@ -48,7 +37,7 @@ test('snooze until it changes; a new reply also wakes a timed snooze early', asy
   await st.snooze(row('a'), null, NOW)
   await st.snooze(row('b'), NOW + 5 * HOUR, NOW)
   assert.equal(look(st, NOW + 48 * HOUR, row('a')).hidden, true)
-  assert.deepEqual(look(st, NOW + MIN, row('a', 'r2')), { hidden: false, extra: 500, back: true })
+  assert.deepEqual(look(st, NOW + MIN, row('a', 'r2')), { hidden: false, back: true })
   assert.equal(look(st, NOW + MIN, row('b', 'r2')).hidden, false)
 })
 
@@ -56,13 +45,13 @@ test('undo puts back what was there; restore deletes', async () => {
   const store = fakeAppStorage()
   const st = createState(store)
   const t1 = await st.snooze(row('a'), NOW + HOUR, NOW)
-  const t2 = await st.done(row('a'), NOW)
+  const t2 = await st.snooze(row('a'), null, NOW)
   await st.undo(t2)
-  assert.equal(st.entries().get(rankKey('bronos.mail', 'a')).kind, 'snooze')
+  assert.equal(st.entries().get(rankKey('bronos.mail', 'a')).until, NOW + HOUR)
   await st.undo(t1)
   assert.equal(st.entries().size, 0)
   assert.equal(store.map.size, 0)
-  await st.done(row('b'), NOW)
+  await st.snooze(row('b'), null, NOW)
   await st.restore('bronos.mail', 'b')
   assert.equal(look(st, NOW, row('b')).hidden, false)
 })
@@ -73,7 +62,7 @@ test('two windows: different items never collide, each sees the other after a lo
   const w2 = createState(store)
   await w1.load()
   await w2.load()
-  await Promise.all([w1.done(row('a'), NOW), w2.snooze(row('b'), null, NOW)])
+  await Promise.all([w1.snooze(row('a'), null, NOW), w2.snooze(row('b'), null, NOW)])
   await w1.load()
   await w2.load()
   for (const w of [w1, w2]) {
@@ -85,7 +74,7 @@ test('two windows: different items never collide, each sees the other after a lo
 test('a key that needs hashing round-trips through load', async () => {
   const store = fakeAppStorage()
   const r = row('spaces/A/messages/B', 'r1', 'bronos.chat')
-  await createState(store).done(r, NOW)
+  await createState(store).snooze(r, null, NOW)
   const fresh = createState(store)
   await fresh.load()
   assert.equal(look(fresh, NOW, r).hidden, true)
@@ -96,8 +85,8 @@ test('junk in the store is ignored; entries unseen for 14 days are pruned; touch
   await store.set('st:junk', { nope: 1 })
   await store.set('other', 1)
   const st = createState(store)
-  await st.done(row('old'), NOW - KEEP_MS - HOUR)
-  await st.done(row('kept'), NOW - KEEP_MS - HOUR)
+  await st.snooze(row('old'), null, NOW - KEEP_MS - HOUR)
+  await st.snooze(row('kept'), null, NOW - KEEP_MS - HOUR)
   await st.load()
   assert.equal(st.entries().size, 2)
   await st.touch([{ pluginId: 'bronos.mail', id: 'kept' }], NOW)
@@ -116,15 +105,6 @@ test('woken snoozes are announced once', async () => {
   assert.equal(st.woken(NOW + 2 * HOUR).length, 0)
 })
 
-test("today's list: done today and snoozes still waiting, newest first", async () => {
-  const st = createState(fakeAppStorage())
-  await st.done(row('yesterday'), NOW - 24 * HOUR)
-  await st.done(row('a'), NOW - HOUR)
-  await st.snooze(row('b'), NOW + 5 * HOUR, NOW - 30 * HOUR)
-  await st.snooze(row('c'), null, NOW)
-  assert.deepEqual(st.today(NOW).map((e) => e.id), ['c', 'a', 'b'])
-})
-
 test('snooze times: 1 h, afternoon (today or tomorrow), tomorrow morning across the DST change', () => {
   assert.equal(untilOf('1h', NOW), NOW + HOUR)
   assert.equal(untilOf('afternoon', Date.parse('2026-11-03T10:00:00+01:00')), Date.parse('2026-11-03T14:00:00+01:00'))
@@ -138,74 +118,33 @@ test('snooze times: 1 h, afternoon (today or tomorrow), tomorrow morning across 
   assert.throws(() => untilOf('never', NOW), /unknown snooze/)
 })
 
-// --- v2 ---
-const v2 = (id, rev = 'r1', source = 'bronos.mail', title = `T ${id}`) => ({ source, id, rev, title })
-
-test('v2 status: done returns on a new rev only, a read or label change does not', async () => {
-  const st = createState(fakeAppStorage())
-  await st.done(row('a'), NOW)
-  assert.deepEqual(st.status(v2('a'), NOW), { hidden: true, back: false })
-  assert.deepEqual(st.status({ ...v2('a'), read: true, labels: ['x'] }, NOW), { hidden: true, back: false })
-  assert.deepEqual(st.status(v2('a', 'r2'), NOW), { hidden: false, back: true })
-  assert.deepEqual(st.status(v2('a', 'r2'), NOW, { doneReturns: false }), { hidden: true, back: false })
-  assert.deepEqual(st.status(v2('other'), NOW), { hidden: false, back: false })
-})
-
-test('v2 status: a woken snooze is placed by the rules, marked back', async () => {
-  const st = createState(fakeAppStorage())
-  await st.snooze(row('a'), NOW + HOUR, NOW)
-  assert.deepEqual(st.status(v2('a'), NOW + MIN), { hidden: true, back: false })
-  assert.deepEqual(st.status(v2('a'), NOW + HOUR), { hidden: false, back: true })
-})
-
-test('v2 entry shape and v1 entries carried over', async () => {
+test('0.7.0: an older Inbox\'s Done entry is treated as absent, never deleted (a delete could erase another window\'s snooze); a snooze overwrites it', async () => {
   const store = fakeAppStorage()
-  // A v1 entry as the 0.1.0 host wrote it (same key form, extra fields ignored).
+  // As 0.6.x (and 0.1.0) wrote them: a Done and a snooze under the same key form.
   await store.set('st:bronos.mail:old', { pluginId: 'bronos.mail', id: 'old', title: 'Old', badge: 'MAIL', kind: 'done', rev: 'r1', at: NOW, seen: NOW })
+  await store.set('st:bronos.mail:zz', { pluginId: 'bronos.mail', id: 'zz', title: 'Z', badge: 'MAIL', kind: 'snooze', rev: 'r1', at: NOW, until: null, seen: NOW })
+  let deletes = 0
+  const del = store.delete.bind(store)
+  store.delete = async (k) => {
+    deletes++
+    return del(k)
+  }
   const st = createState(store)
-  await st.done(row('new'), NOW + 1)
   await st.load()
+  // The item marked Done comes back (unread, if its source says so: the host decides that by `read`).
+  assert.deepEqual(st.status(v2('old', 'r1'), NOW), { hidden: false, back: false })
+  assert.equal(st.entries().has(rankKey('bronos.mail', 'old')), false)
+  assert.equal(deletes, 0, 'load deletes nothing')
+  assert.equal(st.status(v2('zz', 'r1'), NOW).hidden, true)
+  await st.snooze(row('old'), null, NOW)
+  assert.equal(store.map.get('st:bronos.mail:old').kind, 'snooze')
   assert.equal(st.status(v2('old', 'r1'), NOW).hidden, true)
-  assert.equal(st.status(v2('old', 'r2'), NOW).back, true)
-  const e = await store.get('st:bronos.mail:new')
-  assert.deepEqual([e.kind, e.rev, e.at, e.title, e.pluginId, e.id], ['done', 'r1', NOW + 1, 'T new', 'bronos.mail', 'new'])
+  assert.equal(typeof st.done, 'undefined', 'no Done in the state any more')
 })
 
-test('undoLastDone takes back only the last Done; none left returns false', async () => {
+test('a gone item keeps its snooze entry until pruned; it stays snoozed on return with the same rev', async () => {
   const st = createState(fakeAppStorage())
-  assert.equal(await st.undoLastDone(), false)
-  await st.done(row('a'), NOW)
-  await st.done(row('b'), NOW + 1)
-  assert.equal(await st.undoLastDone(), true)
-  assert.equal(st.status(v2('b'), NOW).hidden, false)
-  assert.equal(st.status(v2('a'), NOW).hidden, true)
-  assert.equal(await st.undoLastDone(), false)
-})
-
-test('Done view: newest first, live title else stored, snoozes left out, Back to Inbox restores', async () => {
-  const st = createState(fakeAppStorage())
-  await st.done(row('a'), NOW - 2 * HOUR)
-  await st.done(row('b'), NOW - HOUR)
-  await st.snooze(row('s'), null, NOW)
-  const live = new Map([[rankKey('bronos.mail', 'a'), v2('a', 'r1', 'bronos.mail', 'Live A')]])
-  assert.deepEqual(st.doneList(live).map((d) => [d.id, d.title, d.live]), [['b', 'T b', false], ['a', 'Live A', true]])
-  await st.restore('bronos.mail', 'b')
-  assert.deepEqual(st.doneList(live).map((d) => d.id), ['a'])
-})
-
-test('a done item that came back (new rev) is not in the Done view, and search does not mark it Done', async () => {
-  const st = createState(fakeAppStorage())
-  await st.done(row('a'), NOW)
-  const back = v2('a', 'r2', 'bronos.mail', 'Live A')
-  assert.equal(st.status(back, NOW).back, true)
-  const live = new Map([[rankKey('bronos.mail', 'a'), back]])
-  assert.deepEqual(st.doneList(live), [])
-  assert.equal(require('../dist/lib/search').search('live', [back], st.doneList(live))[0].done, false)
-})
-
-test('a gone item keeps its Done entry until pruned; it stays done on return with the same rev', async () => {
-  const st = createState(fakeAppStorage())
-  await st.done(row('a'), NOW)
+  await st.snooze(row('a'), null, NOW)
   await st.prune(NOW + 13 * 24 * HOUR)
   assert.equal(st.status(v2('a'), NOW).hidden, true)
   await st.prune(NOW + 15 * 24 * HOUR)
@@ -215,8 +154,8 @@ test('a gone item keeps its Done entry until pruned; it stays done on return wit
 test('a load keeps this window\'s writes and deletes made while it ran', async () => {
   const store = fakeAppStorage()
   const st = createState(store)
-  await st.done(row('old'), NOW)
-  // Hold the load between its key list and its gets, then act: a Done, and a restore of a key the
+  await st.snooze(row('old'), null, NOW)
+  // Hold the load between its key list and its gets, then act: a snooze, and a restore of a key the
   // load already listed.
   let release
   const gate = new Promise((r) => (release = r))
@@ -228,12 +167,12 @@ test('a load keeps this window\'s writes and deletes made while it ran', async (
   }
   const loading = st.load()
   await new Promise((r) => setImmediate(r))
-  await st.done(row('new'), NOW)
+  await st.snooze(row('new'), null, NOW)
   await st.restore('bronos.mail', 'old')
   store.keys = realKeys
   release()
   await loading
-  assert.equal(look(st, NOW, row('new')).hidden, true, 'the Done made during the load is kept')
+  assert.equal(look(st, NOW, row('new')).hidden, true, 'the snooze made during the load is kept')
   assert.equal(look(st, NOW, row('old')).hidden, false, 'the restore made during the load is kept')
   // The next load reads the store alone again.
   await st.load()

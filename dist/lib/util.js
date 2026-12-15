@@ -30,7 +30,7 @@ const failureOf = (e, ms) => (e && e.timeout === true ? `did not answer in ${Mat
 /** The item key: one rule for the sort, the traces, the host and state.js. */
 const keyOf = (pluginId, id) => `${pluginId}\u0000${id}`
 
-// The memory of Done / snoozed items and of Jev answers: an entry not seen for 14 days is dropped,
+// The memory of snoozed items and of Jev answers: an entry not seen for 14 days is dropped,
 // and "seen" is written at most once a day.
 const KEEP_MS = 14 * 24 * 3600000
 const SEEN_EVERY_MS = 24 * 3600000

@@ -36,6 +36,8 @@ function fakeFeedV2(describe, items = [], opts = {}) {
     message: undefined,
     calls: [],
     throwOn: null,
+    /** Called after a successful `act` (readable: a source that flips its read state and emits the item). */
+    onAct: null,
     held: null,
     hold() {
       let release
@@ -68,9 +70,30 @@ function fakeFeedV2(describe, items = [], opts = {}) {
         // A third argument (the open's `{ closeOnAction }`) is recorded only when one was passed.
         feed.calls.push(['act', id, action, ...opts])
         if (feed.throwOn === 'act') throw new Error(feed.throwMessage || 'act broke')
-        return feed.actReply || { ok: true }
+        const reply = feed.actReply || { ok: true }
+        if (feed.onAct && reply.ok) feed.onAct(id, action)
+        return reply
       },
     },
+  }
+  return feed
+}
+
+/** The actions of a readable item: Mark read while unread, Mark unread while read (as Gmail and Chat offer them). */
+const readActions = (read) => [{ id: 'open', label: 'Open' }, read ? { id: 'markUnread', label: 'Mark unread' } : { id: 'markRead', label: 'Mark read' }]
+
+/**
+ * Make `feed` (provider `pluginId` of `ctx`) act like a real source on Mark read / Mark unread: the item's `read` flips,
+ * its actions swap, its `rev` stays (a read change is not a new version), and the source emits the item.
+ */
+function readable(ctx, pluginId, feed) {
+  feed.onAct = (id, action) => {
+    if (action !== 'markRead' && action !== 'markUnread') return
+    const at = feed.items.findIndex((x) => x.id === id)
+    if (at < 0) return
+    const read = action === 'markRead'
+    feed.items[at] = { ...feed.items[at], read, actions: readActions(read) }
+    ctx.emitFeed(pluginId, 'item', feed.items[at])
   }
   return feed
 }
@@ -607,4 +630,4 @@ function fakeCtx(opts = {}) {
 /** Let queued microtasks and promise continuations run. */
 const flush = () => new Promise((r) => setImmediate(r))
 
-module.exports = { NOW, HOUR, item2, fakeFeedV2, fakeAnnotator, fakePlacement, fakeJev, fakeAppStorage, fakeCtx, flush, CHAT, MAIL, JIRA }
+module.exports = { NOW, HOUR, item2, readActions, readable, fakeFeedV2, fakeAnnotator, fakePlacement, fakeJev, fakeAppStorage, fakeCtx, flush, CHAT, MAIL, JIRA }

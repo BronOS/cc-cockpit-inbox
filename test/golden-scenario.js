@@ -3,14 +3,15 @@
 // before anything reads a Date.
 process.env.TZ = 'Europe/Berlin'
 // The golden scenario: one scripted run of Inbox over fake feeds, an annotator and a Jev rule, recording every
-// panel post, badge, header, `inbox` service answer and `new` event, and `ccc inbox` output. Recorded once from
-// Inbox 0.5.0 (test/fixtures/golden-0.5.0.json); golden.test.js runs it again on today's code wherever placement is
-// not active (no provider, a provider with no groups, an app without `ctx.views`) and wants the same bytes.
+// panel post, badge, header, `inbox` service answer and `new` event, and `ccc inbox` output. Recorded from Inbox
+// 0.7.0 (test/fixtures/golden-0.7.0.json: 0.5.0's run until read items left the groups for the Read view);
+// golden.test.js runs it again on today's code wherever placement is not active (no provider, a provider with no
+// groups, an app without `ctx.views`) and wants the same bytes.
 
 const { createInbox } = require('../dist/host')
 const S = require('../dist/lib/settings')
 const { keyOf } = require('../dist/lib/util')
-const { fakeCtx, fakeFeedV2, fakeAnnotator, fakeJev, item2, flush, NOW, HOUR, CHAT, MAIL, JIRA } = require('./fakes')
+const { fakeCtx, fakeFeedV2, fakeAnnotator, fakeJev, item2, readActions, readable, flush, NOW, HOUR, CHAT, MAIL, JIRA } = require('./fakes')
 
 const MIN = 60000
 
@@ -57,7 +58,7 @@ async function runScenario(ctxOpts = {}, prepare = () => {}) {
   const mail = fakeFeedV2(MAIL, [
     item2('m1', { title: 'Deploy window tonight', preview: 'Can we move it?', actions: [{ id: 'open', label: 'Open' }, { id: 'markRead', label: 'Mark read' }] }),
     item2('m2', { read: true, time: NOW - 3 * HOUR }),
-    item2('m3', { time: NOW - 5 * MIN, labels: ['billing'] }),
+    item2('m3', { time: NOW - 5 * MIN, labels: ['billing'], actions: readActions(false) }),
   ])
   const jira = fakeFeedV2(JIRA, [item2('APP-1', { extra: { place: { kind: 'project', name: 'APP', status: 'In Progress' } } })])
   const fm = fakeAnnotator({ label: 'Summary' }, [
@@ -66,6 +67,8 @@ async function runScenario(ctxOpts = {}, prepare = () => {}) {
   ])
   ctx.addProvider('bronos.chat', chat)
   ctx.addProvider('bronos.mail', mail)
+  // Mark read and unread flip `read` at the source and come back as an item event, as Gmail's do.
+  readable(ctx, 'bronos.mail', mail)
   ctx.addProvider('bronos.jira', jira)
   ctx.addAnnotator('bronos.fm', fm)
   await prepare(ctx)
@@ -104,21 +107,25 @@ async function runScenario(ctxOpts = {}, prepare = () => {}) {
   await mark('fresh')
   await send({ type: 'hello' })
   await mark('hello')
-  await send({ type: 'done', key: keyOf('bronos.mail', 'm3') })
-  await mark('done')
+  // Mark read (a row action, `e`): m3 to the Read view, the Undo toast; Undo runs the source's Mark unread.
+  await send({ type: 'act', key: keyOf('bronos.mail', 'm3'), action: 'markRead' })
+  await mark('read')
   await send({ type: 'undo' })
   await mark('undo')
   await send({ type: 'snooze', key: keyOf('bronos.jira', 'APP-1'), choice: '1h' })
   await mark('snooze')
   await send({ type: 'search', query: 'deploy' })
   await mark('search')
+  // A read item is found too, in the results' Read section.
+  await send({ type: 'search', query: 'item m2' })
+  await mark('search read')
   await send({ type: 'search', query: '' })
   await send({ type: 'groupOpen', id: 'rest', open: true })
   await mark('groupOpen')
   await send({ type: 'act', key: keyOf('bronos.mail', 'm1'), action: 'markRead' })
   await mark('act')
   mail.actReply = { ok: false, message: 'Gmail said no' }
-  await send({ type: 'act', key: keyOf('bronos.mail', 'm1'), action: 'markRead' })
+  await send({ type: 'act', key: keyOf('bronos.mail', 'm3'), action: 'markRead' })
   await mark('act refused')
   ctx.emitFeed('bronos.mail', 'gone', { ids: ['m2'] })
   await mark('gone')
@@ -128,6 +135,7 @@ async function runScenario(ctxOpts = {}, prepare = () => {}) {
   out.groups = await ctx.provided.inbox.groups()
   out.cli = {
     list: await ctx.runCli(['list']),
+    read: await ctx.runCli(['list', '--read']),
     why: await ctx.runCli(['why', '1']),
   }
   out.posts = ownerPosts()

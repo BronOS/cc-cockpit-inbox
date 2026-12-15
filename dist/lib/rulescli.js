@@ -12,8 +12,8 @@
 //   word of digits only is a position.
 // - `rules add` without `--at` puts the rule after the leading rules that go to Rest and before the
 //   first rule that goes elsewhere (at the end when every rule goes to Rest). The leading Rest rules
-//   are filters such as the default `read is true` → Rest, which should keep winning (decided question
-//   3: else the read history fills the groups); after them the list runs from specific to general
+//   are filters the person wrote (`from.address endsWith @noreply…` → Rest), which should keep winning
+//   (read items need none since 0.7.0: they are in the Read view); after them the list runs from specific to general
 //   (the default per-source catch-alls last), and a rule someone adds is nearly always more specific
 //   than those, so the end would be wrong: `sourceKind is mail` → Mail would take every mail first.
 // - Untrusted text: the set may hold anything a person or Claude typed, so every printed line goes
@@ -172,7 +172,7 @@ function formatSet(settings, set, own) {
   if (!settings.rules.length) out.push('  (none: everything goes to Rest)')
   settings.rules.forEach((r, i) => out.push(`  ${ruleLine(r, i + 1, settings)}`))
   out.push('', `Agenda: ${settings.agenda}`)
-  out.push(`Close the item after Mark read or Done: ${settings.closeOnAction ? 'on' : 'off'}`)
+  out.push(`Close the item after Mark read: ${settings.closeOnAction ? 'on' : 'off'}`)
   return `${out.join('\n')}\n`
 }
 

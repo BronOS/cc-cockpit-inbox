@@ -2,7 +2,8 @@
 
 A [cc-cockpit](https://github.com/BronOS/cc-cockpit) plugin: one panel with everything that needs
 you, from every plugin that offers an inbox feed (Google Chat, Gmail and Jira today), placed in groups
-by your own rules, with done, snooze, undo and search. Calendar's agenda sits above or below the list.
+by your own rules, unread items only (read ones move to a Read view), with mark read and unread, snooze,
+undo and search. Calendar's agenda sits above or below the list.
 
 Inbox has no account and makes no network call. It reads the other plugins only through their
 services; each source keeps its own sign-in.
@@ -15,19 +16,21 @@ Plugins page warns about it).
 ## What it shows
 
 - **Groups** in your order (by default Now, Chat, Mail, Jira and Rest, which starts collapsed), each
-  with its count. Inside a group the newest item is first.
+  with its count. Inside a group the newest item is first. Only unread items are there: an item its
+  source says is read (`read: true`) is in the Read view instead, whatever rule or placement provider
+  would place it; one with no read state stays.
 - **Rows**: the source's badge, the title, who and where, the first line of the preview, up to three
   labels, and why the row is where it is ("rule 4: sourceKind is chat", "rule 2: Jev 0.86", "no
   rule"). The time sits at the right end of the first line ("39m", "Yesterday", "Mon", "3 Nov"; the
   full date on hover). A chat row reads "space · sender" (a DM: the person, tagged DM), then the
   message on up to two lines; only the layout changed, so rules on `title` match what they did.
-  Actions sit on the right on hover: the source's own, then Done and Snooze.
+  Actions sit on the right on hover: the source's own (Mark read, Mark unread, ...), then Snooze.
 - **Source lines** above the groups when a source is signed out or failed (its last list stays,
   marked stale), or when it refused or cut items.
-- **Search** (`/`) over title, preview, sender, place and labels of every item, Rest and Done
-  included, grouped as the list is.
-- **Chips**: All, one per source, and Done (today's done and snoozed items, each with "Back to
-  inbox").
+- **Search** (`/`) over title, preview, sender, place and labels of every item, Rest and read ones
+  included: unread hits grouped as the list is, read hits in a Read section.
+- **Chips**: All (the unread items), one per source, and Read (every read item the sources still list,
+  newest first, with the source's badge and its actions, Mark unread among them).
 - **Agenda**: Calendar's page in a slot at the top or the bottom; with no Calendar there is nothing.
 
 ## Rules
@@ -47,29 +50,34 @@ rule counts as not holding and is tried again later.
 
 The rules are global by default, the same in every project. A project can have its own set instead
 (groups, rules, agenda and the item overlay setting together), for example work projects with Jira and a rule for mail from
-your lead, and personal ones without: see Settings below. Done, snooze and Jev's answers are shared
-by every project either way. The default list: read items go to Rest; Chat mentions and direct
-messages go to Now; then each source to its own group.
+your lead, and personal ones without: see Settings below. Snooze and Jev's answers are shared
+by every project either way. The default list: Chat mentions and direct messages go to Now; then each
+source to its own group. Read items never reach the rules, so a `read is true` condition is refused
+(and a stored rule with one, such as 0.6's default rule 1, is dropped); `read is false` and `read is null` stay.
 
-## Done, snooze, undo
+## Read, snooze, undo
 
-- **Done** (`e`) hides an item until its source reports something new (a reply, a comment, a status);
-  it then returns marked "back". Done never touches the source: mark it read there with the row's
-  own action.
+- **Mark read** (`e`, the row's button, `ccc inbox read`) is the source's own action: the item is read at
+  the source too and moves to the Read view. **Mark unread** (`u` on a read row, its button, `ccc inbox
+  unread`) brings it back to the list, placed where it was (a placement provider's verdict is kept, no
+  new model call). A source with no Mark read offers neither.
 - **Snooze** (`s`, then `1` to `4`): for 1 hour, until 14:00, until tomorrow 09:00, or until the item
-  changes. When it ends the item comes back and you get one notification.
-- **Undo** (the toast, `u`, `ccc inbox undo`) takes back the last done or snooze within 6 seconds.
+  changes. When it ends the item comes back and you get one notification. Snooze hides from the list
+  only: a snoozed item that gets read is in the Read view.
+- **Undo** (the toast, `u` while it shows, `ccc inbox undo`) takes back the last Mark read (through the
+  source's Mark unread) or snooze within 6 seconds.
 
-Both are kept app-wide on this machine and dropped 14 days after the item was last listed.
+Snoozes are kept app-wide on this machine and dropped 14 days after the item was last listed. Inbox 0.7.0
+has no Done: entries an older Inbox stored are ignored, and an item marked Done there that is still
+unread comes back to the list once.
 
 ## Settings
 
 The gear in the panel's title bar opens the settings page: groups (add, rename, reorder, delete, with
 collapsed and badge), rules (reorder, enable, duplicate, delete, edit inline), **Test** (how many
 current items a rule would place, with examples; Jev rules use cached answers only), the sources
-(read-only: state and counts), the agenda position, and **Close the item after Mark read or Done** (on by
-default: Mark read and Done in an item's overlay, the source's and Inbox's own, close it; Mark unread
-never does; a source that predates the setting closes on Done only). Changes are saved whole with Save, so a
+(read-only: state and counts), the agenda position, and **Close the item after Mark read** (on by
+default: Mark read in an item's overlay closes it; Mark unread never does). Changes are saved whole with Save, so a
 half-typed rule is never applied. A source is kept out with a rule (`source is X` to Rest) or in that
 plugin's own settings.
 
@@ -81,17 +89,20 @@ project's rules").
 
 ## Keys
 
-`j` / `k` move, `Enter` opens (the source plugin's own view), `e` done, `s` snooze then `1` to `4`,
-`u` undo, `/` search, `Esc` leaves search or closes the snooze menu.
+`j` / `k` move, `Enter` opens (the source plugin's own view), `e` mark read, `s` snooze then `1` to `4`,
+`u` undo while the toast shows, else mark unread (the Read view), `/` search, `Esc` leaves search or
+closes the snooze menu.
 
 ## CLI
 
 ```
-ccc inbox [list]                  the groups, numbered rows, each with the rule that placed it
+ccc inbox [list]                  the groups (unread items), numbered rows, each with the rule that placed it
+ccc inbox list --read             the Read view, newest first (its numbers are the ones unread takes)
 ccc inbox open <n|ref>            open an item in its own plugin
 ccc inbox act <n|ref> <action>    run one of the item's own actions (markRead, ...)
-ccc inbox done <n|ref>            mark it done
-ccc inbox undo                    take back the last done or snooze (6 seconds)
+ccc inbox read <n|ref>            mark it read at its source
+ccc inbox unread <n|ref>          mark it unread at its source
+ccc inbox undo                    take back the last read or snooze (6 seconds)
 ccc inbox why <n|ref>             the full trace: the rule set, every rule, and why it did not hold
 ccc inbox snooze <n|ref> <when>   1h, afternoon, tomorrow or changes
 ccc inbox help
@@ -189,11 +200,12 @@ then a dim line with its reason, the deadline beside the time, its notes as chip
 buttons: Wrong? opens a small form under the row (where it belongs, which of its actions were wrong, a note, and
 whether to improve its instructions from this). Its status ("on · 2 would-do") is a line at the top of the panel.
 
-Done, snooze and undo stay Inbox's, and Inbox tells the provider about them. Guests see none of it: a read or
+Read items are out of its groups too (the Read view), at once, whatever it judged; Mark unread puts the row back in
+its group from the verdict it holds. Snooze and undo stay Inbox's, and Inbox tells the provider about them. Guests see none of it: a read or
 write guest's panel is placed by your rules over the sources' own items, as without the plugin, and only your own
-views can send Undo or Wrong?. A guest never gets an annotator's summary or labels either, with a provider picked or
+views can send Undo or Wrong?. A guest's Read view is built from Inbox's own data the same way. A guest never gets an annotator's summary or labels either, with a provider picked or
 not, since they describe your private items. With no provider picked, on an older app (no `ctx.views` or
-`services.provider`), or with a provider that has no groups, your own view is exactly as in 0.5.0. The settings page lists the provider and how it is doing; `ccc inbox`
+`services.provider`), or with a provider that has no groups, your own view is exactly as without the plugin. The settings page lists the provider and how it is doing; `ccc inbox`
 shows a placed row's summary and who placed it. The contract is in [docs/design-v2.md](docs/design-v2.md) ("The
 placement contract").
 
@@ -209,7 +221,7 @@ as before.
   `{ key, source, sourceLabel, kind, group, groupName, title, from, line, time, mentionsMe }`. `key` is
   `<source>:<id>:<rev>` (the same in every window); `group` is a group id; `from` the sender's name (or
   address), else null; `line` the annotator's summary of that rev, else null.
-- News means: not read, not done or snoozed, at most 15 minutes old by its time, and not seen before at
+- News means: not read, not snoozed, at most 15 minutes old by its time, and not seen before at
   that rev. Nothing is said for what a source holds when Inbox starts or when the source joins (its
   first snapshot that answers: after a failed or timed-out first read, the next good one is still the
   seed), nor for a re-sync, a refresh or an undo that brings back what Inbox had. A reply
@@ -218,7 +230,7 @@ as before.
   waits for a Jev answer waits the same 20 s. While a placement provider is active it waits instead for
   the row to be judged (the same 20 s), its `line` is the provider's summary, and a row still not judged
   then goes out in `_unjudged`. The row is checked again just before the event (gone,
-  read, done, snoozed: nothing is said).
+  read, snoozed: nothing is said).
 - Every project window runs its own Inbox and emits its own events, each placed by that window's rules: a
   listener dedups by `key`.
 

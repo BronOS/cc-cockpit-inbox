@@ -3,11 +3,11 @@
 // requires this file; the page loads it as a classic script before main.js, where these become
 // globals). main.js only turns these models into elements, every provider string through
 // textContent. The input is the host's `{ type: 'state', version: 2 }` message (dist/host.js
-// `snapshot`): groups of rows already placed by the rules, the source lines, the Done view, the
+// `snapshot`): groups of rows already placed by the rules (unread items only), the source lines, the Read view, the
 // search results (the host searches; the page only sends the query), the undo.
 //
-// A view filter (the chips) is the page's own: `all`, a source's plugin id, or `done`. It narrows
-// what is drawn and never changes a placement.
+// A view filter (the chips) is the page's own: `all`, a source's plugin id, or `read` (the Read view: every
+// read item, which the host keeps out of the groups). It narrows what is drawn and never changes a placement.
 
 const COLORS = ['green', 'red', 'blue', 'amber', 'violet', 'grey']
 const LABELS_SHOWN = 3
@@ -121,7 +121,7 @@ function chatHead(r, message) {
 
 /**
  * What one row draws: the source badge, the first line, the time column, the meta line, the
- * preview, at most 3 labels, the rule's reason and the marks (back, done, snoozed in a search).
+ * preview, at most 3 labels, the rule's reason and the marks (back; read, snoozed in a search).
  * - Every row: the time on the right end of the first line, short (`when`, whenText), the full date
  *   and time for its hover (`whenTitle`); it is no longer in the meta.
  * - A chat row (the source's kind is `chat`, sent by the host as `kind`): `head` is the first line
@@ -136,8 +136,8 @@ function chatHead(r, message) {
  *   <plugin id>" when the state does not name the annotator. `chatHead` still reads the raw message:
  *   it compares the title with it to name the DM person and the thread. With no line the row is as
  *   it always was. `labels` (annotatorLabels) gives each annotator's label.
- * `actions` are the source's (the host left `open` out: it is the row click), then Done and Snooze,
- * which are Inbox's own (`own: true`); a done or snoozed search hit has neither.
+ * `actions` are the source's (the host left `open` out: it is the row click; Mark read and unread among them), then
+ * Snooze, Inbox's own (`own: true`); a read row and a snoozed search hit have none of Inbox's own (snooze is for the list).
  */
 function rowModel(r, now, labels = new Map(), placementLabel = '') {
   const chat = r.kind === 'chat'
@@ -149,9 +149,9 @@ function rowModel(r, now, labels = new Map(), placementLabel = '') {
   const marks = []
   if (chat && r.mentionsMe === true) marks.push('mentions you')
   if (r.back) marks.push('back: new activity')
-  if (r.done) marks.push('done')
+  if (r.readHit) marks.push('read')
   if (r.snoozed) marks.push('snoozed')
-  const own = r.done || r.snoozed ? [] : [{ id: 'done', label: 'Done', own: true }, { id: 'snooze', label: 'Snooze', own: true }]
+  const own = r.read === true || r.snoozed ? [] : [{ id: 'snooze', label: 'Snooze', own: true }]
   const sourceActions = arr(r.actions)
     .filter((a) => a && typeof a.id === 'string' && a.id !== 'open')
     .map((a) => ({ id: a.id, label: str(a.label) || a.id, own: false }))
@@ -267,20 +267,6 @@ function annotatorLabels(state) {
   return out
 }
 
-/** A Done view row (or a Done search hit no source still has): done when, still in the source or not. */
-function doneRowModel(e) {
-  const when = typeof e.at === 'number' ? `done ${clockText(e.at)}` : 'done'
-  return {
-    key: e.key,
-    badge: str(e.badge) || 'FEED',
-    color: colorName(e.color),
-    source: str(e.label) || str(e.source),
-    title: str(e.title) || '(no title)',
-    meta: [when, e.live ? '' : 'no longer in the source'].filter(Boolean).join(' · '),
-    canOpen: e.live === true,
-  }
-}
-
 /**
  * One source's `.cc-error-line`, or null when it has nothing to say: not ok (signed out, an error),
  * a failed snapshot, refused items, items over the 1000 cap. A stale list says since when it is shown.
@@ -305,12 +291,12 @@ function sourceLine(s) {
 /** The lines above the groups, one per source with something to say (with a source filter, its own only). */
 function sourceLines(state, filter) {
   return arr(state && state.sources)
-    .filter((s) => filter === 'all' || filter === 'done' || s.pluginId === filter)
+    .filter((s) => filter === 'all' || filter === 'read' || s.pluginId === filter)
     .map(sourceLine)
     .filter((l) => l !== null)
 }
 
-/** The chips: All, one per source (its shown count, its colour, a mark on a problem), Done. */
+/** The chips: All (unread items in the groups), one per source (its shown count, its colour, a mark on a problem), Read. */
 function chipsModel(state, filter) {
   const sources = arr(state && state.sources)
   const total = arr(state && state.groups).reduce((n, g) => n + (Number.isFinite(g.count) ? g.count : arr(g.rows).length), 0)
@@ -324,7 +310,7 @@ function chipsModel(state, filter) {
       problem: sourceLine(s) !== null,
       on: filter === s.pluginId,
     })),
-    { filter: 'done', label: 'Done', count: count(state && state.done && state.done.count), on: filter === 'done' },
+    { filter: 'read', label: 'Read', count: count(state && state.read && state.read.count), on: filter === 'read' },
   ]
 }
 
@@ -335,7 +321,7 @@ function chipFilter(current, clicked) {
 
 /** A filter that names a source no longer there goes back to All. */
 function validFilter(state, filter) {
-  if (filter === 'all' || filter === 'done') return filter
+  if (filter === 'all' || filter === 'read') return filter
   return arr(state && state.sources).some((s) => s.pluginId === filter) ? filter : 'all'
 }
 
@@ -345,42 +331,37 @@ function groupOpen(g, remembered) {
 }
 
 /**
- * What the body shows: `{ kind, groups, done, empty }`.
+ * What the body shows: `{ kind, groups, read, empty }`.
  * - `groups`: `{ id, name, count, more, open, rows }`, only those with rows after the filter; `more`
  *   is how many the host did not send (it sends 200 rows a group).
- * - `kind: 'search'`: the host's results grouped as the list is (every group open), then the Done
- *   entries no source still has (`done`); the Done chip keeps the Done hits only.
- * - `kind: 'done'`: the Done view, newest first.
+ * - `kind: 'search'`: the host's unread results grouped as the list is (every group open), then the read hits
+ *   (`read`, each marked `readHit`, drawn in a Read section); the Read chip keeps the read hits only.
+ * - `kind: 'read'`: the Read view, newest first; `more` how many older ones the host did not send.
  * - `empty`: why nothing is drawn, `'loading'` while a source has not answered yet, or null.
  */
 function viewModel(state, ui) {
   const filter = validFilter(state, ui.filter)
-  const bySource = (r) => filter === 'all' || filter === 'done' || r.source === filter
+  const bySource = (r) => filter === 'all' || filter === 'read' || r.source === filter
   const sources = arr(state && state.sources)
   if (state && state.search) {
     const q = state.search
-    const groups = arr(q.groups)
+    const groups = filter === 'read' ? [] : arr(q.groups)
       .map((g) => {
-        const rows = arr(g.rows).filter((r) => bySource(r) && (filter !== 'done' || r.done))
+        const rows = arr(g.rows).filter(bySource)
         return { id: g.id, name: str(g.name), count: rows.length, more: 0, open: true, rows }
       })
       .filter((g) => g.rows.length)
-    // The host sends a hit with no live item bare (no badge, colour, label): the source's own are used.
-    const done = arr(q.done)
-      .filter(bySource)
-      .map((e) => {
-        const s = sources.find((x) => x.pluginId === e.source)
-        return s ? { badge: s.badge, color: s.color, label: s.label, ...e } : e
-      })
+    const read = arr(q.read).filter(bySource).map((r) => ({ ...r, readHit: true }))
     // What is drawn (a chip narrows it) against what the host found: it sends at most 200 rows.
-    const drawn = groups.reduce((n, g) => n + g.rows.length, 0) + done.length
-    const sent = arr(q.groups).reduce((n, g) => n + arr(g.rows).length, 0) + arr(q.done).length
+    const drawn = groups.reduce((n, g) => n + g.rows.length, 0) + read.length
+    const sent = arr(q.groups).reduce((n, g) => n + arr(g.rows).length, 0) + arr(q.read).length
     const found = Number.isFinite(q.count) ? q.count : sent
-    return { kind: 'search', query: str(q.query), groups, done, drawn, cut: Math.max(0, found - sent), empty: groups.length || done.length ? null : `No match for “${str(q.query)}”.` }
+    return { kind: 'search', query: str(q.query), groups, read, more: 0, drawn, cut: Math.max(0, found - sent), empty: groups.length || read.length ? null : `No match for “${str(q.query)}”.` }
   }
-  if (filter === 'done') {
-    const done = arr(state && state.done && state.done.rows)
-    return { kind: 'done', groups: [], done, empty: done.length ? null : 'Nothing marked done. Done hides an item until something new happens in it.' }
+  if (filter === 'read') {
+    const read = arr(state && state.read && state.read.rows)
+    const total = state && state.read && Number.isFinite(state.read.count) ? state.read.count : read.length
+    return { kind: 'read', groups: [], read, more: Math.max(0, total - read.length), empty: read.length ? null : 'Nothing read. Items you mark read (here or at their source) are listed here.' }
   }
   // The host's memory (every window, the last start) under this page's own clicks since it loaded.
   const host = state && state.groupsOpen && typeof state.groupsOpen === 'object' && !Array.isArray(state.groupsOpen) ? state.groupsOpen : {}
@@ -405,7 +386,7 @@ function viewModel(state, ui) {
     else if (filter !== 'all') empty = `Nothing from ${str((sources.find((s) => s.pluginId === filter) || {}).label) || filter}.`
     else empty = 'Inbox zero: nothing needs you.'
   }
-  return { kind: 'groups', groups, done: [], empty }
+  return { kind: 'groups', groups, read: [], more: 0, empty }
 }
 
 /** The line above search results: the rows drawn, and how many the host found but did not send. */
@@ -414,11 +395,11 @@ function searchHeader(model) {
   return `${model.drawn} found for “${model.query}”${cut}`
 }
 
-/** The row keys the keyboard moves over, in drawn order: rows of open groups, then the Done rows. */
+/** The row keys the keyboard moves over, in drawn order: rows of open groups, then the read rows. */
 function selectableKeys(model) {
   const keys = []
   for (const g of model.groups) if (g.open) for (const r of g.rows) keys.push(r.key)
-  for (const e of model.done) keys.push(e.key)
+  for (const r of model.read) keys.push(r.key)
   return keys
 }
 
@@ -436,10 +417,12 @@ function snoozeChoices(now, times = SNOOZE_TIMES) {
 }
 
 /**
- * A key press outside a field: `ui` is `{ sel, menu, searching }`, `keys` the selectable keys in
- * order, `rowOf(key)` the row as drawn (`done` / `snoozed` on a Done entry or such a search hit,
- * `canOpen`). Returns null or `{ type }`: `select` (with `key`), `open`, `done`, `menu`, `snooze`
- * (with `choice`), `closeMenu`, `undo`, `search` (focus the field), `leaveSearch`.
+ * A key press outside a field: `ui` is `{ sel, menu, searching, undo }` (`undo`: an undo toast is live), `keys` the
+ * selectable keys in order, `rowOf(key)` the row as drawn (`read` on a read row, `snoozed` on such a search hit,
+ * `canOpen`, `canRead` / `canUnread`: the source offers Mark read / Mark unread). Returns null or `{ type }`:
+ * `select` (with `key`), `open`, `act` (with `key` and `action`: the source's markRead or markUnread, the path a
+ * row button click takes), `menu`, `snooze` (with `choice`), `closeMenu`, `undo`, `search` (focus the field),
+ * `leaveSearch`. `e` is Mark read; `u` is Undo while a toast is live, else Mark unread (the Read view).
  */
 function keyAction(ui, key, keys, rowOf, mods) {
   if (mods && (mods.alt || mods.ctrl || mods.meta)) return null
@@ -452,8 +435,8 @@ function keyAction(ui, key, keys, rowOf, mods) {
   const at = keys.indexOf(ui.sel)
   const sel = at >= 0 ? ui.sel : null
   const row = sel ? rowOf(sel) : null
-  // Done and snooze are for an item in the list: not for a Done entry or a done or snoozed search hit.
-  const inList = Boolean(row && !row.done && !row.snoozed)
+  // Snooze is for an item in the list: not for a read row or a snoozed search hit.
+  const inList = Boolean(row && !row.read && !row.snoozed)
   switch (key) {
     case 'j':
     case 'ArrowDown':
@@ -464,11 +447,12 @@ function keyAction(ui, key, keys, rowOf, mods) {
     case 'Enter':
       return row && row.canOpen ? { type: 'open', key: sel } : null
     case 'e':
-      return inList ? { type: 'done', key: sel } : null
+      return row && !row.read && row.canRead ? { type: 'act', key: sel, action: 'markRead' } : null
     case 's':
       return inList ? { type: 'menu', key: sel } : null
     case 'u':
-      return { type: 'undo' }
+      if (ui.undo) return { type: 'undo' }
+      return row && row.canUnread ? { type: 'act', key: sel, action: 'markUnread' } : null
     case '/':
       return { type: 'search' }
     case 'Escape':
@@ -478,7 +462,7 @@ function keyAction(ui, key, keys, rowOf, mods) {
   }
 }
 
-/** After a row left (done or snoozed): the row now at its place, or the one before at the end. */
+/** After a row left (read, unread or snoozed): the row now at its place, or the one before at the end. */
 function nextSelection(keysBefore, gone, keysAfter) {
   const at = keysBefore.indexOf(gone)
   if (!keysAfter.length) return null
@@ -537,7 +521,6 @@ if (typeof module !== 'undefined' && module.exports) {
     wrongStale,
     noteKind,
     annotatorLabels,
-    doneRowModel,
     sourceLine,
     sourceLines,
     chipsModel,

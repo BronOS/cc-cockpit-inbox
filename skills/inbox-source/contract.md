@@ -151,8 +151,13 @@ interface FeedItem {
 | `actions` | at most 8; `id` matches `^[a-z][A-Za-z0-9-]{0,39}$`, `label` 1-40; duplicates dropped |
 
 `rev` semantics: it changes when something new happens (a comment, a status change, a new commit), so a
-snoozed or done item comes back; it must not change when only the read state changes. Jira uses
+snoozed item comes back; it must not change when only the read state changes. Jira uses
 `updated`; Gmail the newest message id.
+
+`read` decides where the item shows (Inbox 0.7.0): `true` takes it out of the person's list into the Read
+view, `false` and `null` (no read state) keep it in. After a successful `markRead` or `markUnread` emit the
+item with its new `read` (and its actions swapped) at once: the row moves on that event, and Inbox's Undo
+of a Mark read runs your `markUnread`, which the item must then list.
 
 Labels are free tags the person's rules match: `assigned`, `mentioned`, `priority:high`, `type:bug`,
 `due:2026-11-06`, `alert`, `jira:KEY`. Use a `prefix:value` shape for facts.

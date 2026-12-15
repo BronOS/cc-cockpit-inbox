@@ -87,7 +87,7 @@ test('never news: older than 15 minutes, read, hidden; a hidden one shown again 
   step(NOW, [])
   assert.deepEqual(step(NOW, [row(item('old', { time: NOW - STALE_MS - 1 }))]), [])
   assert.deepEqual(step(NOW, [row(item('r', { read: true }))]), [])
-  assert.deepEqual(step(NOW, [], { hidden: [item('h')] }), [], 'done or snoozed')
+  assert.deepEqual(step(NOW, [], { hidden: [item('h')] }), [], 'read or snoozed')
   assert.deepEqual(step(NOW + MIN, [row(item('h'))]), [], 'woken or undone at the same rev')
   const reply = step(NOW + MIN, [row(item('h', { rev: 'h-r2', time: NOW + MIN }))])
   assert.deepEqual(reply.map((e) => e.key), ['bronos.mail:h:h-r2'])

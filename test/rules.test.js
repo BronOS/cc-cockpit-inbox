@@ -219,10 +219,10 @@ test('Jev: pre-filter first (Jev never asked for an item that fails it), then th
 })
 
 test('Jev: only items that reach the rule are asked (an earlier rule placed the others)', () => {
-  const s = withRules(when('read', 'is', true), { jev: { question: 'Urgent?', min: 0.5 } })
+  const s = withRules(when('read', 'is', null), { jev: { question: 'Urgent?', min: 0.5 } })
   const asked = []
   const jevAnswer = (rule, item) => (asked.push(item.id), { score: 1 })
-  R.placeAll(s, [it('bronos.chat', 'read', { read: true }), it('bronos.chat', 'new')], opts({ jevAnswer }))
+  R.placeAll(s, [it('bronos.chat', 'read', { read: null }), it('bronos.chat', 'new')], opts({ jevAnswer }))
   assert.deepEqual(asked, ['new'])
 })
 
@@ -284,7 +284,7 @@ test('stable: the same items and rules give the same list, whatever order they c
   }
 })
 
-test('the default rules: Chat mentions and DMs in Now, then Chat, Mail, Jira; read in Rest', () => {
+test('the default rules: Chat mentions and DMs in Now, then Chat, Mail, Jira (read items never reach them: the host takes them out)', () => {
   const s = S.defaults()
   // Facts as the sources emit them (feed v2): Chat sets `to` from the conversation kind and
   // `mentionsMe` on unread mentions; Gmail sets `to` from To / Cc; Jira sets `to: direct` when
@@ -293,39 +293,38 @@ test('the default rules: Chat mentions and DMs in Now, then Chat, Mail, Jira; re
     it('bronos.chat', 'spaces/S1/threads/T1', { time: NOW - 10 * 60000, extra: { to: 'group', mentionsMe: true, place: { kind: 'channel', name: 'Team' } } }),
     it('bronos.chat', 'spaces/D1', { time: NOW - 20 * 60000, extra: { to: 'direct' } }),
     it('bronos.chat', 'spaces/S2/threads/T2', { time: NOW - 5 * 60000, extra: { to: 'group', place: { kind: 'channel', name: 'Random' } } }),
-    it('bronos.chat', 'spaces/D2', { time: NOW - 60000, read: true, extra: { to: 'direct' } }),
     it('bronos.gmail', 'thread-1', { time: NOW - 2 * 60000, extra: { to: 'direct', from: { address: 'lead@example.com' } } }),
     it('bronos.gmail', 'thread-2', { time: NOW - HOUR, labels: ['category:updates'], extra: { to: 'group' } }),
-    it('bronos.gmail', 'thread-3', { time: NOW - 30000, read: true }),
+    it('bronos.gmail', 'thread-3', { time: NOW - 30000, read: null, extra: { to: 'none' } }),
     it('bronos.jira', 'PROJ-12', { time: NOW - 30000, labels: ['assigned', 'priority:High', 'type:Bug'], extra: { to: 'direct', place: { kind: 'project', name: 'PROJ', status: 'In Progress' } } }),
     it('bronos.jira', 'PROJ-7', { time: NOW - 3 * HOUR, labels: ['mentioned', 'assignee:Someone'], extra: { to: 'cc', mentionsMe: true } }),
-    it('bronos.jira', 'PROJ-3', { time: NOW - HOUR, read: true, labels: ['assigned'], extra: { to: 'direct' } }),
   ]
   const out = R.placeAll(s, items, opts())
   assert.deepEqual(out.groups.map((g) => [g.id, g.rows.map((r) => r.item.id)]), [
     ['now', ['spaces/S1/threads/T1', 'spaces/D1']],
     ['chat', ['spaces/S2/threads/T2']],
-    ['mail', ['thread-1', 'thread-2']],
+    ['mail', ['thread-3', 'thread-1', 'thread-2']],
     ['jira', ['PROJ-12', 'PROJ-7']],
-    ['rest', ['thread-3', 'spaces/D2', 'PROJ-3']],
+    ['rest', []],
   ])
   const reason = (src, id) => out.byKey.get(R.keyOf(src, id)).placement.reason
-  assert.equal(reason('bronos.chat', 'spaces/S1/threads/T1'), 'rule 2: sourceKind is chat and mentionsMe is true')
-  assert.equal(reason('bronos.chat', 'spaces/D1'), 'rule 3: sourceKind is chat and to is direct')
-  assert.equal(reason('bronos.gmail', 'thread-3'), 'rule 1: read is true')
-  assert.equal(reason('bronos.jira', 'PROJ-12'), 'rule 6: sourceKind is issues')
+  assert.equal(reason('bronos.chat', 'spaces/S1/threads/T1'), 'rule 1: sourceKind is chat and mentionsMe is true')
+  assert.equal(reason('bronos.chat', 'spaces/D1'), 'rule 2: sourceKind is chat and to is direct')
+  assert.equal(reason('bronos.gmail', 'thread-3'), 'rule 4: sourceKind is mail')
+  assert.equal(reason('bronos.jira', 'PROJ-12'), 'rule 5: sourceKind is issues')
   // A source of kind `other` lands in Rest until a rule names it.
   assert.equal(R.placeItem(s, it('x.other', 'o1'), opts()).reason, 'no rule')
 })
 
 test('traceItem: each rule, why it did not hold, and the same placement as placeItem', () => {
   const s = S.defaults()
+  s.rules.splice(0, 0, { id: 'unread', enabled: true, group: 'rest', when: [{ field: 'read', op: 'is', value: null }] })
   s.rules.splice(1, 0, { id: 'off', enabled: false, group: 'now', when: [{ field: 'read', op: 'is', value: false }] })
   const item = it('bronos.gmail', 'thread-1', { extra: { to: 'direct' } })
   const t = R.traceItem(s, item, opts())
   assert.deepEqual(t.placement, R.placeItem(s, item, opts()))
   assert.deepEqual(t.steps.map((x) => [x.rule, x.id, x.result]), [
-    [1, 'read', 'failed'],
+    [1, 'unread', 'failed'],
     [2, 'off', 'disabled'],
     [3, 'chat-mention', 'failed'],
     [4, 'chat-direct', 'failed'],
@@ -333,9 +332,9 @@ test('traceItem: each rule, why it did not hold, and the same placement as place
     [6, 'mail', 'held'],
     [7, 'jira', 'not checked'],
   ])
-  assert.equal(t.steps[0].detail, 'read is true (was: false)')
+  assert.equal(t.steps[0].detail, 'read is null (was: false)')
   assert.equal(t.steps[2].detail, 'sourceKind is chat (was: mail)')
-  assert.match(t.text, /^rule 1 → Rest: failed: read is true \(was: false\)$/m)
+  assert.match(t.text, /^rule 1 → Rest: failed: read is null \(was: false\)$/m)
   assert.match(t.text, /^rule 2 → Now: disabled$/m)
   assert.match(t.text, /^placed in Mail: rule 6: sourceKind is mail$/m)
   const jev = withRules({ name: 'Urgent', jev: { question: 'Urgent?', min: 0.8 } })

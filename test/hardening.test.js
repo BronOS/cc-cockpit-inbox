@@ -512,7 +512,7 @@ test('a feed event from a provider not yet joined during a failed read throws no
       [{ type: 'groupOpen', id: 'sentinel-act', open: false }, OWNER],
       [{ type: 'rowAction', key: key('a1'), action: 'undo' }, { view: 'web:2', access: 'write' }],
       [{ type: 'wrong', key: key('a1'), group: 'sentinel-fyi' }, OWNER],
-      [{ type: 'done', key: key('a1') }, OWNER],
+      [{ type: 'snooze', key: key('a1'), choice: 'changes' }, OWNER],
     ]) {
       await ctx.sendPanel(m, from)
       await PF.settle()

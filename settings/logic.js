@@ -296,11 +296,11 @@ function setAgenda(d, agenda) {
 
 /** The item overlay's words: the switch and its help (the read-only view shows the same label). */
 const CLOSE_TEXT = Object.freeze({
-  label: 'Close the item after Mark read or Done',
-  help: "Mark read and Done in an item's toolbar (the source's, and Inbox's Done) close it. Mark unread keeps it open. A source older than this setting closes on Done only.",
+  label: 'Close the item after Mark read',
+  help: "Mark read in an item's toolbar (its source's button) closes it. Mark unread keeps it open.",
 })
 
-/** Whether Mark read and Done close the item's overlay (absent, as in a set from before the field: on). */
+/** Whether Mark read closes the item's overlay (absent, as in a set from before the field: on). */
 function setCloseOnAction(d, on) {
   return { ...copy(d), closeOnAction: on === true }
 }

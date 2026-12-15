@@ -4,7 +4,7 @@ const assert = require('node:assert/strict')
 const host = require('../dist/host')
 const { createInbox } = host
 const S = require('../dist/lib/settings')
-const { fakeCtx, fakeFeedV2, fakeJev, fakeAppStorage, item2, flush, NOW, HOUR, CHAT, MAIL, JIRA } = require('./fakes')
+const { fakeCtx, fakeFeedV2, fakeJev, fakeAppStorage, item2, readActions, readable, flush, NOW, HOUR, CHAT, MAIL, JIRA } = require('./fakes')
 
 const MIN = 60000
 /** Let the host's chains of awaits run out (each source read is a few hops). */
@@ -47,6 +47,8 @@ function setup(o = {}) {
 /** group id → item ids, groups with rows only. */
 const groups = (ctx) => Object.fromEntries(ctx.lastState().groups.filter((g) => g.rows.length).map((g) => [g.id, g.rows.map((r) => r.id)]))
 const rowOf = (ctx, id) => ctx.lastState().groups.flatMap((g) => g.rows).find((r) => r.id === id)
+/** The Read view's item ids, as the last state lists them. */
+const readIds = (ctx) => ctx.lastState().read.rows.map((r) => r.id)
 const sourceCalls = (feed) => feed.calls.filter((c) => c[0] === 'act')
 
 const chatFeed = (items) => fakeFeedV2(CHAT, items)
@@ -60,15 +62,17 @@ test('two sources, then a third: each placed by the default rules, newest first;
   const { ctx, inbox } = setup({ feeds: { 'bronos.chat': chat, 'bronos.mail': mail } })
   await inbox.first
   await settle()
-  assert.deepEqual(groups(ctx), { now: ['c2'], chat: ['c1'], mail: ['m1'], rest: ['m2'] })
+  // The read m2 is in no group: the Read view lists it.
+  assert.deepEqual(groups(ctx), { now: ['c2'], chat: ['c1'], mail: ['m1'] })
+  assert.deepEqual(readIds(ctx), ['m2'])
   const jira = jiraFeed([item2('APP-1')])
   ctx.addProvider('bronos.jira', jira)
   await settle()
-  assert.deepEqual(groups(ctx), { now: ['c2'], chat: ['c1'], mail: ['m1'], jira: ['APP-1'], rest: ['m2'] })
+  assert.deepEqual(groups(ctx), { now: ['c2'], chat: ['c1'], mail: ['m1'], jira: ['APP-1'] })
   assert.deepEqual(ctx.lastState().sources.map((s) => [s.badge, s.count]), [['CHAT', 2], ['MAIL', 2], ['JIRA', 1]])
   for (const f of [chat, mail, jira]) assert.equal(f.calls.filter((c) => c[0] === 'describe').length, 1)
   const r = rowOf(ctx, 'c2')
-  assert.equal(r.reason, 'rule 2: sourceKind is chat and mentionsMe is true')
+  assert.equal(r.reason, 'rule 1: sourceKind is chat and mentionsMe is true')
   assert.equal(r.badge, 'CHAT')
   assert.deepEqual(r.actions, [], 'open is the row click, not a row action')
   assert.equal(r.canOpen, true)
@@ -163,8 +167,12 @@ test('a Jev rule: pending first ("Jev…"), the item moves once when the answer 
   assert.deepEqual(groups(ctx), { now: ['m1'], chat: ['c1'], mail: ['m2'] })
   assert.equal(rowOf(ctx, 'm1').reason, 'rule 1: sourceKind is mail and Jev 0.95')
   assert.equal(rowOf(ctx, 'm1').jev, null)
-  // A read change of m1 (same rev) is placed again from the cache: no new request.
+  // Read (same rev): out to the Read view; unread again: placed again from the cache, no new request.
   ctx.emitFeed('bronos.mail', 'item', item2('m1', { title: 'Urgent: the release', read: true }))
+  await settle()
+  assert.deepEqual(groups(ctx), { chat: ['c1'], mail: ['m2'] })
+  assert.deepEqual(readIds(ctx), ['m1'])
+  ctx.emitFeed('bronos.mail', 'item', item2('m1', { title: 'Urgent: the release', read: false }))
   await settle()
   timers.fire()
   await settle()
@@ -203,7 +211,7 @@ test('Jev unavailable: the rule is skipped with its reason, and the item is plac
   const { timers, inbox } = setup({ ctx, feeds: { 'bronos.mail': mailFeed([item2('m1')]) } })
   await inbox.first
   await settle()
-  assert.equal(rowOf(ctx, 'm1').reason, 'rule 6: sourceKind is mail · rule 1 skipped: Jev unavailable')
+  assert.equal(rowOf(ctx, 'm1').reason, 'rule 5: sourceKind is mail · rule 1 skipped: Jev unavailable')
   ctx.jev = fakeJev(() => 0.9)
   // The minute check sees the provider and hands the parked item over: it is asked, then moves.
   timers.fire(60000)
@@ -215,70 +223,138 @@ test('Jev unavailable: the rule is skipped with its reason, and the item is plac
   inbox.dispose()
 })
 
-test('Done via the overlay button: only for items Inbox shows, closes the overlay, never calls the source', async () => {
+test('no overlay button of Inbox\'s own: Done (Inbox) is gone, an item overlay has its source\'s buttons only', async () => {
   const mail = mailFeed([item2('m1', { actions: actions('open', 'markRead') })])
   const { ctx, inbox } = setup({ feeds: { 'bronos.mail': mail } })
   await inbox.first
   await settle()
-  assert.deepEqual(await ctx.buttonsFor({ source: 'bronos.chat', id: 'm1' }), [], 'not an item of that source')
-  assert.deepEqual(await ctx.buttonsFor({ source: 'bronos.mail', id: 'nope' }), [])
-  assert.deepEqual(await ctx.buttonsFor('junk'), [])
-  const [b, ...more] = await ctx.buttonsFor({ source: 'bronos.mail', id: 'm1' })
-  assert.equal(more.length, 0)
-  assert.equal(b.label, 'Done (Inbox)')
-  assert.deepEqual(await b.run(), { close: true })
-  assert.deepEqual(groups(ctx), {})
-  assert.deepEqual(sourceCalls(mail), [], 'Done is Inbox memory: no markRead, no act')
-  assert.deepEqual(await ctx.buttonsFor({ source: 'bronos.mail', id: 'm1' }), [], 'done already')
-  assert.deepEqual(ctx.lastState().done.rows.map((r) => r.id), ['m1'])
-  assert.equal(ctx.lastState().undo.label, 'Done: Item m1')
+  assert.equal(ctx.overlayButtons.size, 0)
+  assert.deepEqual(await ctx.buttonsFor({ source: 'bronos.mail', id: 'm1' }), [])
   inbox.dispose()
 })
 
-test('closeOnAction off: Done (Inbox) does not close, and the open tells the source; the set in force decides, at click time', async () => {
-  const mail = mailFeed([item2('m1', { actions: actions('open', 'markRead') }), item2('m2', { actions: actions('open', 'markRead') })])
+test('closeOnAction: the open tells the source the setting in force, at click time', async () => {
+  const mail = mailFeed([item2('m1', { actions: actions('open', 'markRead') })])
   const { ctx, inbox } = setup({ feeds: { 'bronos.mail': mail } })
   await inbox.first
   await settle()
-  const [b] = await ctx.buttonsFor({ source: 'bronos.mail', id: 'm1' })
-  // Turned off after the overlay opened: the click reads the setting now.
+  await ctx.sendPanel({ type: 'open', key: 'bronos.mail\u0000m1' })
+  assert.deepEqual(sourceCalls(mail).at(-1), ['act', 'm1', 'open', { closeOnAction: true }])
   await inbox.saveSettings({ ...S.defaults(), closeOnAction: false })
   await settle()
-  assert.equal(await b.run(), undefined, 'done, the overlay stays')
-  assert.deepEqual(ctx.lastState().done.rows.map((r) => r.id), ['m1'])
-  // The overlay's data (written by its opener) cannot turn it back on.
-  const [b2] = await ctx.buttonsFor({ source: 'bronos.mail', id: 'm2', closeOnAction: true })
-  assert.equal(await b2.run(), undefined)
-  // Opened from the Done view (it stays done): the source hears the setting in force.
-  await ctx.sendPanel({ type: 'open', key: 'bronos.mail\u0000m2' })
-  assert.deepEqual(sourceCalls(mail).at(-1), ['act', 'm2', 'open', { closeOnAction: false }])
+  await ctx.sendPanel({ type: 'open', key: 'bronos.mail\u0000m1' })
+  assert.deepEqual(sourceCalls(mail).at(-1), ['act', 'm1', 'open', { closeOnAction: false }])
   inbox.dispose()
 })
 
-test('Done from the row and `ccc inbox done` make no source call; undo and Back to Inbox bring it back', async () => {
-  const mail = mailFeed([item2('m1', { actions: actions('open', 'markRead') }), item2('m2', { time: NOW - 2 * HOUR, actions: actions('open', 'markRead') })])
+test('Mark read (row action, `e`) goes to the source; the row moves to the Read view; the toast\'s Undo runs Mark unread', async () => {
+  const mail = mailFeed([item2('m1', { actions: readActions(false) }), item2('m2', { time: NOW - 2 * HOUR, actions: readActions(false) })])
+  const { ctx, clock, inbox } = setup({ feeds: { 'bronos.mail': mail } })
+  readable(ctx, 'bronos.mail', mail)
+  await inbox.first
+  await settle()
+  // `e` and the row's button post the same message: the source's own action.
+  await ctx.sendPanel({ type: 'act', key: rowOf(ctx, 'm1').key, action: 'markRead' })
+  await settle()
+  assert.deepEqual(groups(ctx), { mail: ['m2'] })
+  assert.deepEqual(readIds(ctx), ['m1'])
+  assert.equal(ctx.lastState().read.count, 1)
+  assert.deepEqual(ctx.lastState().read.rows[0].actions, [{ id: 'markUnread', label: 'Mark unread' }], "the source's row actions")
+  assert.equal(ctx.lastState().read.rows[0].badge, 'MAIL')
+  assert.equal(ctx.lastState().undo.label, 'Read: Item m1')
+  await ctx.sendPanel({ type: 'undo' })
+  await settle()
+  assert.deepEqual(sourceCalls(mail).map((c) => c[2]), ['markRead', 'markUnread'])
+  assert.deepEqual(groups(ctx), { mail: ['m1', 'm2'] })
+  assert.deepEqual(readIds(ctx), [])
+  assert.equal(ctx.lastState().undo, null)
+  // `u` in the Read view (no toast): Mark unread on the row, the same act message; no undo for it.
+  await ctx.sendPanel({ type: 'act', key: rowOf(ctx, 'm2').key, action: 'markRead' })
+  await settle()
+  clock.t += 7000
+  await ctx.sendPanel({ type: 'act', key: 'bronos.mail\u0000m2', action: 'markUnread' })
+  await settle()
+  assert.deepEqual(groups(ctx), { mail: ['m1', 'm2'] })
+  assert.equal(ctx.lastState().undo, null)
+  // A source refusal of the undo's Mark unread: a notice, nothing else.
+  await ctx.sendPanel({ type: 'act', key: rowOf(ctx, 'm1').key, action: 'markRead' })
+  await settle()
+  mail.actReply = { ok: false, message: 'signed out' }
+  await ctx.sendPanel({ type: 'undo' })
+  assert.equal(ctx.posts.filter((m) => m.type === 'notice').at(-1).text, 'Undo failed: signed out')
+  assert.deepEqual(readIds(ctx), ['m1'])
+  inbox.dispose()
+})
+
+test('Undo of a read: before the source\'s item event it still runs Mark unread; refused once expired, for another toast, or on a new rev', async () => {
+  const mail = mailFeed([item2('m1', { actions: readActions(false) }), item2('m2', { actions: readActions(false) })])
+  const { ctx, clock, inbox } = setup({ feeds: { 'bronos.mail': mail } })
+  await inbox.first
+  await settle()
+  // No readable(): the source never sends the read item, so m1 still lists markRead only.
+  await ctx.sendPanel({ type: 'act', key: rowOf(ctx, 'm1').key, action: 'markRead' })
+  await settle()
+  await ctx.sendPanel({ type: 'undo', id: ctx.lastState().undo.until })
+  assert.deepEqual(sourceCalls(mail).map((c) => c[2]), ['markRead', 'markUnread'])
+  // Plain act paths still need the action listed.
+  await ctx.sendPanel({ type: 'act', key: rowOf(ctx, 'm2').key, action: 'markUnread' })
+  assert.equal(sourceCalls(mail).length, 2)
+  // Another toast's id: refused.
+  await ctx.sendPanel({ type: 'act', key: rowOf(ctx, 'm2').key, action: 'markRead' })
+  await settle()
+  await ctx.sendPanel({ type: 'undo', id: 1 })
+  assert.equal(sourceCalls(mail).length, 3)
+  // A new rev since the read: refused.
+  ctx.emitFeed('bronos.mail', 'item', item2('m2', { rev: 'm2-r2', actions: readActions(false) }))
+  await settle()
+  await ctx.sendPanel({ type: 'undo' })
+  assert.equal(sourceCalls(mail).length, 3)
+  // Expired: refused.
+  await ctx.sendPanel({ type: 'act', key: rowOf(ctx, 'm1').key, action: 'markRead' })
+  await settle()
+  clock.t += 7000
+  await ctx.sendPanel({ type: 'undo' })
+  assert.equal(sourceCalls(mail).length, 4)
+  inbox.dispose()
+})
+
+test('the Read view: every live read item newest first, snoozed or not; a source\'s `read: null` stays in All', async () => {
+  const items = [
+    item2('a', { read: true, time: NOW - 3 * MIN }),
+    item2('b', { read: true, time: NOW - MIN }),
+    item2('n', { read: null }),
+    item2('u'),
+  ]
+  const mail = mailFeed(items)
   const { ctx, inbox } = setup({ feeds: { 'bronos.mail': mail } })
   await inbox.first
   await settle()
-  await ctx.sendPanel({ type: 'done', key: rowOf(ctx, 'm1').key })
-  assert.deepEqual(groups(ctx), { mail: ['m2'] })
-  await ctx.sendPanel({ type: 'undo' })
-  assert.deepEqual(groups(ctx), { mail: ['m1', 'm2'] })
-  assert.equal((await ctx.runCli(['done', 'bronos.mail:m2'])).stdout, 'Done: Item m2\n')
+  assert.deepEqual(groups(ctx), { mail: ['n', 'u'] })
+  assert.deepEqual(readIds(ctx), ['b', 'a'])
+  // Snooze hides from All only: a snoozed item that is then read is in the Read view.
+  await ctx.sendPanel({ type: 'snooze', key: rowOf(ctx, 'u').key, choice: 'changes' })
+  ctx.emitFeed('bronos.mail', 'item', item2('u', { read: true }))
+  await settle()
+  assert.deepEqual(readIds(ctx), ['b', 'a', 'u'], 'by the item\'s time')
+  // No Done any more: a 0.6 page's message does nothing.
+  await ctx.sendPanel({ type: 'done', key: rowOf(ctx, 'n').key })
+  await ctx.sendPanel({ type: 'restore', key: 'bronos.mail\u0000a' })
+  assert.deepEqual(groups(ctx), { mail: ['n'] })
+  assert.equal('done' in ctx.lastState(), false)
+  inbox.dispose()
+})
+
+test('0.7.0: an older Inbox\'s Done entry is ignored (left in the store, never deleted); the item is back in All when unread', async () => {
+  const store = fakeAppStorage()
+  await store.set('st:bronos.mail:m1', { pluginId: 'bronos.mail', id: 'm1', title: 'Item m1', badge: 'MAIL', kind: 'done', rev: 'm1-r1', at: NOW - HOUR, seen: NOW - HOUR })
+  await store.set('st:bronos.mail:m2', { pluginId: 'bronos.mail', id: 'm2', title: 'Item m2', badge: 'MAIL', kind: 'done', rev: 'm2-r1', at: NOW - HOUR, seen: NOW - HOUR })
+  const mail = mailFeed([item2('m1'), item2('m2', { read: true })])
+  const { ctx, inbox } = setup({ ctx: fakeCtx({ appStorage: store }), feeds: { 'bronos.mail': mail } })
+  await inbox.first
+  await settle()
   assert.deepEqual(groups(ctx), { mail: ['m1'] })
-  assert.deepEqual(sourceCalls(mail), [])
-  const back = ctx.lastState().done.rows.find((r) => r.id === 'm2')
-  await ctx.sendPanel({ type: 'restore', key: back.key })
-  assert.deepEqual(groups(ctx), { mail: ['m1', 'm2'] })
-  // A new rev brings a done item back marked "back"; a read change alone does not.
-  await ctx.sendPanel({ type: 'done', key: rowOf(ctx, 'm1').key })
-  ctx.emitFeed('bronos.mail', 'item', item2('m1', { read: true, actions: actions('open', 'markRead') }))
-  await settle()
-  assert.equal(rowOf(ctx, 'm1'), undefined)
-  ctx.emitFeed('bronos.mail', 'item', item2('m1', { rev: 'm1-r2', actions: actions('open', 'markRead') }))
-  await settle()
-  assert.equal(rowOf(ctx, 'm1').back, true)
-  assert.deepEqual(sourceCalls(mail), [])
+  assert.deepEqual(readIds(ctx), ['m2'])
+  assert.equal(store.map.get('st:bronos.mail:m1').kind, 'done', 'not deleted: a delete could erase a snooze another window wrote')
   inbox.dispose()
 })
 
@@ -309,9 +385,9 @@ test('the badge counts unread items of badge groups only', async () => {
   const { ctx, inbox } = setup({ feeds: { 'bronos.mail': mail, 'bronos.chat': chatFeed([item2('c1', { read: null })]) } })
   await inbox.first
   await settle()
-  // m3 is read (Rest, no badge); c1 has no read state.
+  // m3 is read (the Read view, no badge); c1 has no read state.
   assert.equal(ctx.badges.at(-1), 2)
-  await ctx.sendPanel({ type: 'done', key: rowOf(ctx, 'm1').key })
+  await ctx.sendPanel({ type: 'snooze', key: rowOf(ctx, 'm1').key, choice: 'changes' })
   assert.equal(ctx.badges.at(-1), 1)
   await inbox.saveSettings({ ...S.defaults(), groups: S.defaults().groups.map((g) => ({ ...g, badge: false })) })
   await settle()
@@ -378,17 +454,20 @@ test('a source that is not ok: its line says so and its last list stays, marked 
   inbox.dispose()
 })
 
-test('search: every item, Rest and Done included, grouped as the list, Done ones marked', async () => {
-  const mail = mailFeed([item2('m1', { title: 'Budget review' }), item2('m2', { title: 'Lunch', preview: 'about the budget', time: NOW - 2 * HOUR }), item2('m3', { title: 'Old budget', read: true })])
+test('search: every item, read ones too; unread hits grouped as the list (snoozed marked), read hits in their own list', async () => {
+  const mail = mailFeed([item2('m1', { title: 'Budget review' }), item2('m2', { title: 'Lunch', preview: 'about the budget', time: NOW - 2 * HOUR }), item2('m3', { title: 'Old budget', read: true }), item2('m4', { title: 'Older budget', read: true, time: NOW - 3 * HOUR })])
   const { ctx, inbox } = setup({ feeds: { 'bronos.mail': mail } })
   await inbox.first
   await settle()
-  await ctx.sendPanel({ type: 'done', key: rowOf(ctx, 'm1').key })
+  await ctx.sendPanel({ type: 'snooze', key: rowOf(ctx, 'm1').key, choice: '1h' })
   await ctx.sendPanel({ type: 'search', query: '  BUDGET ' })
   const s = ctx.lastState().search
   assert.equal(s.query, 'BUDGET')
-  assert.equal(s.count, 3)
-  assert.deepEqual(s.groups.map((g) => [g.id, g.rows.map((r) => [r.id, r.done])]), [['mail', [['m1', true], ['m2', false]]], ['rest', [['m3', false]]]])
+  assert.equal(s.count, 4)
+  assert.deepEqual(s.groups.map((g) => [g.id, g.rows.map((r) => [r.id, r.snoozed])]), [['mail', [['m1', true], ['m2', false]]]])
+  assert.deepEqual(s.read.map((r) => [r.id, r.read, r.badge]), [['m3', true, 'MAIL'], ['m4', true, 'MAIL']])
+  assert.equal('reason' in s.read[0], false, 'a read hit was placed by nothing')
+  assert.equal('done' in s, false)
   await ctx.sendPanel({ type: 'search', query: '' })
   assert.equal(ctx.lastState().search, null)
   inbox.dispose()
@@ -410,7 +489,7 @@ test('snooze hides an item; when it wakes the rules place it, marked back, annou
   inbox.dispose()
 })
 
-for (const missing of ['useAll', 'slots', 'overlay.buttons']) {
+for (const missing of ['useAll', 'slots']) {
   test(`an app without ${missing}: the panel says which cc-cockpit to get, nothing is read`, async () => {
     const mail = mailFeed([item2('m1')])
     const ctx = fakeCtx({ missing: [missing] })
@@ -423,6 +502,18 @@ for (const missing of ['useAll', 'slots', 'overlay.buttons']) {
     inbox.dispose()
   })
 }
+
+test('an app without overlay.buttons still runs: 0.7.0 registers no overlay button', async () => {
+  const mail = mailFeed([item2('m1')])
+  const ctx = fakeCtx({ missing: ['overlay.buttons'] })
+  ctx.addProvider('bronos.mail', mail)
+  const inbox = createInbox(ctx, { now: () => NOW })
+  await inbox.first
+  await settle()
+  assert.equal(ctx.lastState().fatal, undefined)
+  assert.ok(rowOf(ctx, 'm1'))
+  inbox.dispose()
+})
 
 test('junk from the panel is ignored', async () => {
   const mail = mailFeed([item2('m1')])
@@ -445,13 +536,13 @@ test('no sources: empty groups, no badge, and the CLI says so', async () => {
   inbox.dispose()
 })
 
-test('two windows: a done in one shows in the other when its panel becomes visible', async () => {
+test('two windows: a snooze in one shows in the other when its panel becomes visible', async () => {
   const store = fakeAppStorage()
   const w1 = setup({ ctx: fakeCtx({ appStorage: store }), feeds: { 'bronos.mail': mailFeed([item2('m1'), item2('m2')]) } })
   const w2 = setup({ ctx: fakeCtx({ appStorage: store }), feeds: { 'bronos.mail': mailFeed([item2('m1'), item2('m2')]) } })
   await Promise.all([w1.inbox.first, w2.inbox.first])
   await settle()
-  await w1.ctx.sendPanel({ type: 'done', key: rowOf(w1.ctx, 'm1').key })
+  await w1.ctx.sendPanel({ type: 'snooze', key: rowOf(w1.ctx, 'm1').key, choice: 'changes' })
   await w1.ctx.sendPanel({ type: 'snooze', key: rowOf(w1.ctx, 'm2').key, choice: '1h' })
   assert.deepEqual(groups(w1.ctx), {})
   assert.deepEqual(groups(w2.ctx), { mail: ['m1', 'm2'] }, 'not yet: the other window reads on hello, visible and tick')
@@ -489,7 +580,7 @@ test('same item id in two sources: each action goes to its own source', async ()
   await ctx.sendPanel({ type: 'act', key: mailRow.key, action: 'markRead' })
   assert.deepEqual(sourceCalls(mail), [['act', 'x1', 'markRead']])
   assert.deepEqual(sourceCalls(chat), [])
-  await ctx.sendPanel({ type: 'done', key: mailRow.key })
+  await ctx.sendPanel({ type: 'snooze', key: mailRow.key, choice: 'changes' })
   assert.deepEqual(rows.filter((r) => r.badge === 'CHAT').map((r) => rowOf(ctx, r.id).badge), ['CHAT'], 'the chat item stays')
   inbox.dispose()
 })
@@ -499,7 +590,7 @@ test('opening a back item ends its mark only when the source opened it', async (
   const { ctx, inbox } = setup({ feeds: { 'bronos.mail': mail } })
   await inbox.first
   await settle()
-  await ctx.sendPanel({ type: 'done', key: rowOf(ctx, 'm1').key })
+  await ctx.sendPanel({ type: 'snooze', key: rowOf(ctx, 'm1').key, choice: 'changes' })
   ctx.emitFeed('bronos.mail', 'item', item2('m1', { rev: 'm1-r2', actions: actions('open') }))
   await settle()
   assert.equal(rowOf(ctx, 'm1').back, true)
@@ -521,7 +612,8 @@ test('dispose removes every listener, provider, timer, command and subscription;
   const live = ctx.live()
   // One of each, the feed's four event subscriptions (onChange, item, gone, sync) and the annotate
   // set's four (onChange, annotation, cleared, sync).
-  assert.deepEqual(live, { panel: 1, actions: 1, overlay: 1, timers: 1, cli: true, feed: 8, settingsPage: 1 })
+  // No overlay button provider since 0.7.0 (Done (Inbox) went with Done).
+  assert.deepEqual(live, { panel: 1, actions: 1, overlay: 0, timers: 1, cli: true, feed: 8, settingsPage: 1 })
   inbox.dispose()
   assert.deepEqual(ctx.live(), { ...idle, feed: 0 })
 
@@ -542,8 +634,8 @@ test('a failed shared read keeps what this window had; the next tick recovers', 
   const w2 = setup({ ctx: fakeCtx({ appStorage: store }), feeds: { 'bronos.mail': mailFeed([item2('m1'), item2('m2')]) } })
   await Promise.all([w1.inbox.first, w2.inbox.first])
   await settle()
-  await w2.ctx.sendPanel({ type: 'done', key: rowOf(w2.ctx, 'm1').key })
-  // Settings (a get) and the Done entries (keys) both fail on w1's next read.
+  await w2.ctx.sendPanel({ type: 'snooze', key: rowOf(w2.ctx, 'm1').key, choice: 'changes' })
+  // Settings (a get) and the snooze entries (keys) both fail on w1's next read.
   store.failNext('get')
   store.failNext('keys')
   await w1.inbox.tick()
@@ -552,48 +644,38 @@ test('a failed shared read keeps what this window had; the next tick recovers', 
   assert.ok(warns.some((w) => /^settings: appStorage\.get failed/.test(w)), warns.join('\n'))
   assert.ok(warns.some((w) => /^state: appStorage\.keys failed/.test(w)), warns.join('\n'))
   await w1.inbox.tick()
-  assert.deepEqual(groups(w1.ctx), { mail: ['m2'] }, 'the next read sees the other window\'s Done')
+  assert.deepEqual(groups(w1.ctx), { mail: ['m2'] }, 'the next read sees the other window\'s snooze')
   w1.inbox.dispose()
   w2.inbox.dispose()
 })
 
-test('a Done, snooze, undo or restore whose write fails: a notice, the row unchanged, the next one works', async () => {
+test('a snooze or undo whose write fails: a notice, the row unchanged, the next one works', async () => {
   const store = fakeAppStorage()
   const mail = mailFeed([item2('m1'), item2('m2', { time: NOW - 2 * HOUR })])
   const { ctx, inbox } = setup({ ctx: fakeCtx({ appStorage: store }), feeds: { 'bronos.mail': mail } })
   await inbox.first
   await settle()
   const lastNotice = () => [...ctx.posts].reverse().find((m) => m.type === 'notice')
-  store.failNext('set')
-  await ctx.sendPanel({ type: 'done', key: rowOf(ctx, 'm1').key })
-  assert.match(lastNotice().text, /^Done failed: appStorage\.set failed/)
-  // Read from memory (no reload from the store in between): the failed write was taken back.
+  // Read from memory (no reload from the store in between): a failed write is taken back.
   const shown = () => inbox.snapshot().groups.flatMap((g) => g.rows.map((r) => r.id))
-  assert.deepEqual(shown(), ['m1', 'm2'], 'a Done never stored is not done here either')
-  assert.equal(ctx.lastState().undo, null)
   store.failNext('set')
   await ctx.sendPanel({ type: 'snooze', key: rowOf(ctx, 'm1').key, choice: '1h' })
-  assert.match(lastNotice().text, /^Snooze failed: /)
-  assert.deepEqual(shown(), ['m1', 'm2'])
-  // The queue goes on: the next Done works, then its undo and a restore fail and change nothing.
-  await ctx.sendPanel({ type: 'done', key: rowOf(ctx, 'm1').key })
+  assert.match(lastNotice().text, /^Snooze failed: appStorage\.set failed/)
+  assert.deepEqual(shown(), ['m1', 'm2'], 'a snooze never stored is not snoozed here either')
+  assert.equal(ctx.lastState().undo, null)
+  // The queue goes on: the next snooze works, then its undo fails and changes nothing.
+  await ctx.sendPanel({ type: 'snooze', key: rowOf(ctx, 'm1').key, choice: 'changes' })
   assert.deepEqual(groups(ctx), { mail: ['m2'] })
   store.failNext('delete')
   await ctx.sendPanel({ type: 'undo' })
   assert.match(lastNotice().text, /^Undo failed: appStorage\.delete failed/)
   assert.deepEqual(shown(), ['m2'])
-  const back = ctx.lastState().done.rows.find((r) => r.id === 'm1')
-  store.failNext('delete')
-  await ctx.sendPanel({ type: 'restore', key: back.key })
-  assert.match(lastNotice().text, /^Back to Inbox failed: /)
-  await ctx.sendPanel({ type: 'restore', key: back.key })
-  assert.deepEqual(groups(ctx), { mail: ['m1', 'm2'] })
-  // `ccc inbox done` reports the failure with exit 1.
+  // `ccc inbox snooze` reports the failure with exit 1.
   store.failNext('set')
-  const r = await ctx.runCli(['done', 'bronos.mail:m1'])
+  const r = await ctx.runCli(['snooze', 'bronos.mail:m2', '1h'])
   assert.equal(r.code, 1)
-  assert.match(r.stderr, /^done failed: appStorage\.set failed/)
-  assert.deepEqual(groups(ctx), { mail: ['m1', 'm2'] })
+  assert.match(r.stderr, /^snooze failed: appStorage\.set failed/)
+  assert.deepEqual(groups(ctx), { mail: ['m2'] })
   assert.deepEqual(sourceCalls(mail), [])
   inbox.dispose()
 })
@@ -715,7 +797,7 @@ const bossRules = (agenda = 'off') => ({
   agenda,
 })
 
-test("a project's own set places this window's items at once; another project keeps the global set; Done stays app-wide", async () => {
+test("a project's own set places this window's items at once; another project keeps the global set; snooze stays app-wide", async () => {
   const store = fakeAppStorage()
   const items = () => [item2('m1', { extra: { from: { name: 'Lead', address: 'lead@example.com' } } }), item2('m2')]
   const work = setup({ ctx: fakeCtx({ appStorage: store }), feeds: { 'bronos.mail': mailFeed(items()) } })
@@ -737,8 +819,8 @@ test("a project's own set places this window's items at once; another project ke
   await work.inbox.tick()
   assert.deepEqual(groups(work.ctx), { boss: ['m1'], rest: ['m2'] })
   assert.deepEqual(groups(home.ctx), { rest: ['m1', 'm2'] })
-  // Done is per item, app-wide: whatever set placed it.
-  await work.ctx.sendPanel({ type: 'done', key: rowOf(work.ctx, 'm1').key })
+  // Snooze is per item, app-wide: whatever set placed it.
+  await work.ctx.sendPanel({ type: 'snooze', key: rowOf(work.ctx, 'm1').key, choice: 'changes' })
   await home.inbox.tick()
   assert.deepEqual(groups(home.ctx), { rest: ['m2'] })
   // Back to the global set: placed again by it.
@@ -828,7 +910,7 @@ test('new: a re-sync, a refresh snapshot or a source joining later re-adds known
   inbox.dispose()
 })
 
-test('new: never old, read, done or snoozed; a woken snooze is not news, a reply is', { timeout: 5000 }, async () => {
+test('new: never old, read or snoozed; a woken snooze is not news, a reply is', { timeout: 5000 }, async () => {
   const mail = mailFeed([recent('d1'), recent('s1')])
   const { ctx, clock, inbox } = newsSetup({ feeds: { 'bronos.mail': mail } })
   await inbox.first
@@ -836,7 +918,7 @@ test('new: never old, read, done or snoozed; a woken snooze is not news, a reply
   ctx.emitFeed('bronos.mail', 'item', item2('old', { time: NOW - 16 * MIN }))
   ctx.emitFeed('bronos.mail', 'item', recent('read', { read: true }))
   await settle()
-  await ctx.sendPanel({ type: 'done', key: rowOf(ctx, 'd1').key })
+  await ctx.sendPanel({ type: 'snooze', key: rowOf(ctx, 'd1').key, choice: 'changes' })
   await ctx.sendPanel({ type: 'snooze', key: rowOf(ctx, 's1').key, choice: '1h' })
   await settle()
   clock.t = NOW + 61 * MIN
@@ -845,7 +927,7 @@ test('new: never old, read, done or snoozed; a woken snooze is not news, a reply
   assert.deepEqual(ctx.news(), [], 'old, read, and a woken snooze at the same rev')
   ctx.emitFeed('bronos.mail', 'item', recent('d1', { rev: 'd1-r2', time: clock.t - MIN }))
   await settle()
-  assert.deepEqual(ctx.news().map((e) => e.key), ['bronos.mail:d1:d1-r2'], 'a reply brings the done item back as news')
+  assert.deepEqual(ctx.news().map((e) => e.key), ['bronos.mail:d1:d1-r2'], 'a reply wakes the snoozed item, as news')
   inbox.dispose()
 })
 
@@ -961,11 +1043,13 @@ test('the inbox service: groups() is the set in force with Rest last; an app wit
   const T = { timeout: 10000 }
   const OWNER = { view: 'desktop', access: 'owner' }
   const memoryCalls = (pl) => pl.calls.filter((c) => c[0] === 'memory').map((c) => c[1])
-  /** A stored Done entry, as lib/state.js writes one. */
-  const doneEntry = (id, at, rev = `${id}-r1`) => ({ pluginId: 'bronos.mail', id, title: `Item ${id}`, badge: 'MAIL', kind: 'done', rev, at, seen: at })
+  /** A stored snooze entry ("until it changes"), as lib/state.js writes one. */
+  const snoozeEntry = (id, at, rev = `${id}-r1`) => ({ pluginId: 'bronos.mail', id, title: `Item ${id}`, badge: 'MAIL', kind: 'snooze', rev, at, until: null, seen: at })
+  /** An older Inbox's Done entry: never sent (0.7.0 drops it). */
+  const doneEntry = (id, at) => ({ ...snoozeEntry(id, at), kind: 'done' })
 
-  test('memory: the provider\'s first set gets the done and snoozed entries of items in the feeds, newest first, at most 1000', T, async () => {
-    // Two sources (one holds at most 1000 items): 1200 done items in the feeds.
+  test('memory: the provider\'s first set gets the snoozed entries of items in the feeds, newest first, at most 1000; never an old Done', T, async () => {
+    // Two sources (one holds at most 1000 items): 1200 snoozed items in the feeds.
     const { fakeFeedV2: feedOf, CHAT: chatDesc } = require('./fakes')
     const items = Array.from({ length: 600 }, (_, i) => PF.item2(`d${i}`))
     const { pl, inbox } = await PF.active({
@@ -973,38 +1057,44 @@ test('the inbox service: groups() is the set in force with Rest last; an app wit
       prepare: (ctx) => {
         ctx.addProvider('bronos.chat', feedOf(chatDesc, Array.from({ length: 600 }, (_, i) => PF.item2(`c${i}`))))
         for (let i = 0; i < 600; i++) {
-          ctx.appStorage.map.set(storageKey('bronos.mail', `d${i}`), doneEntry(`d${i}`, NOW - 100000 + 2 * i + 1))
-          ctx.appStorage.map.set(storageKey('bronos.chat', `c${i}`), { ...doneEntry(`c${i}`, NOW - 100000 + 2 * i), pluginId: 'bronos.chat' })
+          ctx.appStorage.map.set(storageKey('bronos.mail', `d${i}`), snoozeEntry(`d${i}`, NOW - 100000 + 2 * i + 1))
+          ctx.appStorage.map.set(storageKey('bronos.chat', `c${i}`), { ...snoozeEntry(`c${i}`, NOW - 100000 + 2 * i), pluginId: 'bronos.chat' })
         }
         // Not in any feed: never sent.
-        ctx.appStorage.map.set(storageKey('bronos.mail', 'gone'), doneEntry('gone', NOW))
+        ctx.appStorage.map.set(storageKey('bronos.mail', 'gone'), snoozeEntry('gone', NOW))
+        // An older Inbox's Done of an item in the feed, the newest of all: dropped, never sent.
+        ctx.addProvider('x.old', feedOf(chatDesc, [PF.item2('o1')]))
+        ctx.appStorage.map.set(storageKey('x.old', 'o1'), { ...doneEntry('o1', NOW), pluginId: 'x.old' })
       },
     })
     const [first, ...rest] = memoryCalls(pl)
     assert.equal(first.full, true)
     assert.equal(first.entries.length, 1000)
-    assert.deepEqual(first.entries[0], { source: 'bronos.mail', id: 'd599', rev: 'd599-r1', kind: 'done', at: NOW - 100000 + 1199 })
-    assert.deepEqual(first.entries.at(-1), { source: 'bronos.chat', id: 'c100', rev: 'c100-r1', kind: 'done', at: NOW - 100000 + 200 })
-    assert.equal(first.entries.some((e) => e.id === 'gone' || e.id === 'd0'), false)
+    assert.deepEqual(first.entries[0], { source: 'bronos.mail', id: 'd599', rev: 'd599-r1', kind: 'snooze', at: NOW - 100000 + 1199 })
+    assert.deepEqual(first.entries.at(-1), { source: 'bronos.chat', id: 'c100', rev: 'c100-r1', kind: 'snooze', at: NOW - 100000 + 200 })
+    assert.equal(first.entries.some((e) => e.id === 'gone' || e.id === 'd0' || e.id === 'o1'), false)
     assert.deepEqual(rest, [], 'nothing changed since: no diff push')
     inbox.dispose()
   })
 
-  test('memory: Done, undo, snooze, restore and a done item back on a new rev each push a diff', T, async () => {
+  test('memory: snooze, undo and a snoozed item back on a new rev each push a diff; a Mark read pushes nothing', T, async () => {
     const { ctx, pl, inbox } = await PF.active({ items: [PF.item2('a1'), PF.item2('a2'), PF.item2('a3')] })
     assert.deepEqual(memoryCalls(pl), [{ entries: [], full: true }])
     const pushed = () => memoryCalls(pl).slice(1).map((m) => m.entries.map((e) => [e.id, e.kind, e.rev]))
-    await ctx.sendPanel({ type: 'done', key: keyOf('bronos.mail', 'a1') }, OWNER)
+    await ctx.sendPanel({ type: 'snooze', key: keyOf('bronos.mail', 'a1'), choice: '1h' }, OWNER)
     await PF.settle()
     await ctx.sendPanel({ type: 'undo' }, OWNER)
     await PF.settle()
     await ctx.sendPanel({ type: 'snooze', key: keyOf('bronos.mail', 'a2'), choice: 'changes' }, OWNER)
     await PF.settle()
-    await ctx.sendPanel({ type: 'done', key: keyOf('bronos.mail', 'a3') }, OWNER)
+    await ctx.sendPanel({ type: 'snooze', key: keyOf('bronos.mail', 'a3'), choice: 'changes' }, OWNER)
     await PF.settle()
     ctx.emitFeed('bronos.mail', 'item', PF.item2('a3', { rev: 'a3-r2' }))
     await PF.settle()
-    assert.deepEqual(pushed(), [[['a1', 'done', 'a1-r1']], [['a1', 'none', 'a1-r1']], [['a2', 'snooze', 'a2-r1']], [['a3', 'done', 'a3-r1']], [['a3', 'none', 'a3-r2']]])
+    // A read item is a fact from the source, not Inbox's memory: nothing to push.
+    ctx.emitFeed('bronos.mail', 'item', PF.item2('a1', { read: true }))
+    await PF.settle()
+    assert.deepEqual(pushed(), [[['a1', 'snooze', 'a1-r1']], [['a1', 'none', 'a1-r1']], [['a2', 'snooze', 'a2-r1']], [['a3', 'snooze', 'a3-r1']], [['a3', 'none', 'a3-r2']]])
     assert.ok(memoryCalls(pl).slice(1).every((m) => m.full === false))
     inbox.dispose()
   })
@@ -1016,19 +1106,19 @@ test('the inbox service: groups() is the set in force with Rest last; an app wit
     const { ctx, inbox } = await PF.active({
       items: [PF.item2('a1'), PF.item2('a2')],
       pl,
-      prepare: (c) => c.appStorage.map.set(storageKey('bronos.mail', 'a1'), doneEntry('a1', NOW - 1000)),
+      prepare: (c) => c.appStorage.map.set(storageKey('bronos.mail', 'a1'), snoozeEntry('a1', NOW - 1000)),
     })
     assert.deepEqual(memoryCalls(pl), [], 'no full set yet: nothing pushed')
     pl.throwOn = null
     const SYNC = { groups: PF.GROUPS, placements: [], status: { text: 'on' } }
     ctx.emitPlacement('bronos.secretary', 'sync', SYNC)
     await PF.settle()
-    const one = { source: 'bronos.mail', id: 'a1', rev: 'a1-r1', kind: 'done', at: NOW - 1000 }
+    const one = { source: 'bronos.mail', id: 'a1', rev: 'a1-r1', kind: 'snooze', at: NOW - 1000 }
     assert.deepEqual(memoryCalls(pl), [{ entries: [one], full: true }], 'active by its sync: the whole memory')
     // Diffs follow (they were skipped for good before).
-    await ctx.sendPanel({ type: 'done', key: keyOf('bronos.mail', 'a2') }, OWNER)
+    await ctx.sendPanel({ type: 'snooze', key: keyOf('bronos.mail', 'a2'), choice: 'changes' }, OWNER)
     await PF.settle()
-    assert.deepEqual(memoryCalls(pl).at(-1).entries.map((e) => [e.id, e.kind]), [['a2', 'done']])
+    assert.deepEqual(memoryCalls(pl).at(-1).entries.map((e) => [e.id, e.kind]), [['a2', 'snooze']])
     // The provider reloaded (its memory gone): its start sync gets the whole memory again.
     ctx.emitPlacement('bronos.secretary', 'sync', SYNC)
     await PF.settle()
@@ -1041,10 +1131,10 @@ test('the inbox service: groups() is the set in force with Rest last; an app wit
   test('memory: a failed push holds diffs for a minute, then the next carries what was not taken; never a loop', T, async () => {
     const { ctx, pl, clock, inbox } = await PF.active({ items: [PF.item2('a1'), PF.item2('a2')] })
     pl.throwOn = 'memory'
-    await ctx.sendPanel({ type: 'done', key: keyOf('bronos.mail', 'a1') }, OWNER)
+    await ctx.sendPanel({ type: 'snooze', key: keyOf('bronos.mail', 'a1'), choice: 'changes' }, OWNER)
     await PF.settle()
     const tries = pl.count('memory')
-    await ctx.sendPanel({ type: 'done', key: keyOf('bronos.mail', 'a2') }, OWNER)
+    await ctx.sendPanel({ type: 'snooze', key: keyOf('bronos.mail', 'a2'), choice: 'changes' }, OWNER)
     await PF.settle()
     assert.equal(pl.count('memory'), tries, 'held for a minute after the failure')
     pl.throwOn = null
@@ -1052,7 +1142,7 @@ test('the inbox service: groups() is the set in force with Rest last; an app wit
     await inbox.tick()
     await PF.settle()
     const last = pl.calls.filter((c) => c[0] === 'memory').at(-1)[1]
-    assert.deepEqual(last.entries.map((e) => [e.id, e.kind]).sort(), [['a1', 'done'], ['a2', 'done']])
+    assert.deepEqual(last.entries.map((e) => [e.id, e.kind]).sort(), [['a1', 'snooze'], ['a2', 'snooze']])
     assert.ok(pl.count('memory') <= tries + 1)
     inbox.dispose()
   })

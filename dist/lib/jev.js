@@ -9,7 +9,7 @@
 //   `{ rev, score, at, seen }`. The `rev` is the item's content version: a new rev (a reply, a new
 //   comment) asks again, a read or label change does not touch rev and so does not. The threshold
 //   is not in the key: changing `min` needs no new answer; editing the question text does (new hash).
-//   `seen` is the "last used" date for the prune (Done's 14 days), bumped at most once a day: the
+//   `seen` is the "last used" date for the prune (snooze's 14 days), bumped at most once a day: the
 //   key is hashed, so the entry cannot be matched to a live item any other way.
 // - `answer()` is synchronous (rules run in one pass): a cache hit is `{ score }`, a miss queues the
 //   item and is `'pending'` (the rule does not hold, the row shows "Jev…"). Pending items are asked
@@ -370,7 +370,7 @@ function createJev({ store, services, onAnswer = () => {}, now = () => Date.now(
     return available() ? 'pending' : 'unavailable'
   }
 
-  /** Drop answers not used for 14 days (with the Done entries, state.js `prune`). */
+  /** Drop answers not used for 14 days (with the snooze entries, state.js `prune`). */
   async function prune() {
     const t = now()
     for (const [k, e] of [...cache]) {

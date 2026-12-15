@@ -13,8 +13,21 @@ const { fakeCtx, fakeFeedV2, fakeJev, fakeAppStorage, item2, NOW, HOUR, CHAT, MA
 const LEAD = { group: 'now', when: [{ field: 'from.address', op: 'endsWith', value: '@example.com' }] }
 const lead = (o = {}) => JSON.stringify({ ...LEAD, ...o })
 
+/**
+ * The global set these tests start from: the defaults behind a leading Rest filter (`read is null`: no read state), so
+ * `rules add`'s "after the leading Rest rules" has one to step over. 0.6.x's default `read is null` filter is gone (read
+ * items are out of the list before any rule runs), and a stored one is dropped on read.
+ */
+const FILTER = { id: 'read', enabled: true, group: 'rest', when: [{ field: 'read', op: 'is', value: null }] }
+const SEED = () => ({ ...S.defaults(), rules: [FILTER, ...S.defaults().rules] })
+const seeded = () => {
+  const store = fakeAppStorage()
+  store.map.set(S.KEY, SEED())
+  return store
+}
+
 function setup(o = {}) {
-  const ctx = fakeCtx({ appStorage: o.appStorage, jev: o.jev })
+  const ctx = fakeCtx({ appStorage: o.appStorage || seeded(), jev: o.jev })
   ctx.addProvider('bronos.chat', fakeFeedV2(CHAT, [item2('c1', { title: 'Lunch?', time: NOW - 4 * 60000 })]))
   ctx.addProvider(
     'bronos.mail',
@@ -32,7 +45,7 @@ const start = async (ctx) => {
 }
 /** A project set of its own: the defaults with a Boss group in front. */
 const ownSet = () => {
-  const d = S.defaults()
+  const d = SEED()
   return { ...d, groups: [{ id: 'boss', name: 'Boss', collapsed: false, badge: true }, ...d.groups], rules: [{ id: 'b', enabled: true, group: 'boss', when: [{ field: 'title', op: 'contains', value: 'plan' }] }, ...d.rules] }
 }
 
@@ -52,7 +65,7 @@ test('rules: the global set with its groups, numbered rules and agenda, named as
     '  5. Rest [id rest] (built in, always last, collapsed)',
     '',
     'Rules: the first enabled rule that holds places an item; when none holds it goes to Rest.',
-    '  1. on: read is true → Rest [id read]',
+    '  1. on: read is null → Rest [id read]',
     '  2. on: sourceKind is chat and mentionsMe is true → Now [id chat-mention]',
     '  3. on: sourceKind is chat and to is direct → Now [id chat-direct]',
     '  4. on: sourceKind is chat → Chat [id chat]',
@@ -60,7 +73,7 @@ test('rules: the global set with its groups, numbered rules and agenda, named as
     '  6. on: sourceKind is issues → Jira [id jira]',
     '',
     'Agenda: top',
-    'Close the item after Mark read or Done: on',
+    'Close the item after Mark read: on',
     '',
   ])
   assert.equal((await ctx.runCli(['rules', 'list'])).stdout, r.stdout)
@@ -92,11 +105,11 @@ test('scope: a project with its own set lists and edits that set; --global edits
   let r = await ctx.runCli(['rules', 'disable', '1'])
   assert.equal(r.stdout, "Disabled rule 1. off: title contains plan → Boss [id b]\nSaved to this project's rules; applied now.\n")
   assert.equal((await ctx.storage.get(S.KEY)).rules[0].enabled, false)
-  assert.equal(await ctx.appStorage.get(S.KEY), undefined, 'the global set untouched')
+  assert.deepEqual(await ctx.appStorage.get(S.KEY), SEED(), 'the global set untouched')
   assert.equal(inbox.settings().rules[0].enabled, false, 'applied in this window')
 
   r = await ctx.runCli(['rules', 'rm', '1', '--global'])
-  assert.equal(r.stdout, 'Removed rule 1. on: read is true → Rest [id read]\nSaved to the global rules (not in effect here: this project has its own set); applied now.\n')
+  assert.equal(r.stdout, 'Removed rule 1. on: read is null → Rest [id read]\nSaved to the global rules (not in effect here: this project has its own set); applied now.\n')
   assert.deepEqual((await ctx.appStorage.get(S.KEY)).rules.map((x) => x.id), ['chat-mention', 'chat-direct', 'chat', 'mail', 'jira'])
   assert.equal(inbox.settings().rules[0].id, 'b', 'the project set still in effect')
   inbox.dispose()
@@ -111,13 +124,13 @@ test('scope: --project in a project on the global rules is refused, for a read a
     assert.deepEqual(r, { stderr: refusal, code: 1 }, argv.join(' '))
   }
   assert.equal(await ctx.storage.get(S.KEY), undefined, 'no project set made')
-  assert.equal(await ctx.appStorage.get(S.KEY), undefined, 'nor a global save')
+  assert.deepEqual(await ctx.appStorage.get(S.KEY), SEED(), 'nor a global save')
   assert.equal(inbox.settingsSet(), 'global')
   inbox.dispose()
 })
 
 test('scope: with no flag a project on the global rules edits the global set, and another window reads it like a page save', async () => {
-  const shared = fakeAppStorage()
+  const shared = seeded()
   const a = setup({ appStorage: shared })
   const b = setup({ appStorage: shared })
   const ia = await start(a)
@@ -171,7 +184,6 @@ test('rules add: the rule may come on stdin with -; bad JSON, no JSON or a non-o
 
 test('a refused edit stores nothing and names the place, as a JSON path and by position', async () => {
   const ctx = setup()
-  await ctx.appStorage.set(S.KEY, S.defaults())
   const inbox = await start(ctx)
   const before = await ctx.appStorage.get(S.KEY)
   const cases = [
@@ -186,7 +198,7 @@ test('a refused edit stores nothing and names the place, as a JSON path and by p
   ]
   for (const [argv, stderr] of cases) assert.deepEqual(await ctx.runCli(argv), { stderr, code: 1 }, argv.join(' '))
   assert.deepEqual(await ctx.appStorage.get(S.KEY), before)
-  assert.deepEqual(inbox.settings(), S.defaults())
+  assert.deepEqual(inbox.settings(), SEED())
   inbox.dispose()
 })
 
@@ -198,7 +210,7 @@ test('closeOnAction: CLI edits keep it; export shows it; an import without it is
   await ctx.runCli(['groups', 'add', 'Later'])
   await ctx.runCli(['rules', 'add', lead()])
   assert.equal((await ctx.appStorage.get(S.KEY)).closeOnAction, false, 'every edit builds the whole set: the setting stays')
-  assert.match((await ctx.runCli(['rules'])).stdout, /\nClose the item after Mark read or Done: off\n$/)
+  assert.match((await ctx.runCli(['rules'])).stdout, /\nClose the item after Mark read: off\n$/)
   const exported = JSON.parse((await ctx.runCli(['rules', 'export'])).stdout)
   assert.equal(exported.closeOnAction, false)
   delete exported.closeOnAction
@@ -223,12 +235,12 @@ test('rules set, rm, move, enable, disable', async () => {
   r = await ctx.runCli(['rules', 'set', '5', lead({ id: 'new', enabled: true })])
   assert.match(r.stdout, /^Replaced rule 5\. on: .* \[id new\]\n/, 'given ones win')
   r = await ctx.runCli(['rules', 'enable', '1'])
-  assert.match(r.stdout, /^Enabled rule 1\. on: read is true/)
+  assert.match(r.stdout, /^Enabled rule 1\. on: read is null/)
   r = await ctx.runCli(['rules', 'move', '1', '6'])
-  assert.match(r.stdout, /^Moved rule 1 to 6\. on: read is true → Rest \[id read\]\n/)
+  assert.match(r.stdout, /^Moved rule 1 to 6\. on: read is null → Rest \[id read\]\n/)
   assert.deepEqual(inbox.settings().rules.map((x) => x.id), ['chat-mention', 'chat-direct', 'chat', 'new', 'jira', 'read'])
   r = await ctx.runCli(['rules', 'rm', '6'])
-  assert.equal(r.stdout, 'Removed rule 6. on: read is true → Rest [id read]\nSaved to the global rules; applied now.\n')
+  assert.equal(r.stdout, 'Removed rule 6. on: read is null → Rest [id read]\nSaved to the global rules; applied now.\n')
   assert.equal(inbox.settings().rules.length, 5)
   for (const argv of [['rules', 'rm', '6'], ['rules', 'enable', '9'], ['rules', 'set', '7', lead()], ['rules', 'move', '7', '1']]) {
     r = await ctx.runCli(argv)
@@ -289,7 +301,7 @@ test('export and import: a round trip stores the same set; missing ids are minte
 test('import: a set with any problem, not JSON or nothing on stdin stores nothing', async () => {
   const ctx = setup()
   const inbox = await start(ctx)
-  const d = S.defaults()
+  const d = SEED()
   const bad = { ...d, rules: [...d.rules, { group: 'now', when: [{ field: 'labels', op: 'has', value: 'a' }, { field: 'to', op: 'in', value: ['direct', 'dm'] }] }] }
   assert.deepEqual(await ctx.runCli(['rules', 'import', '-'], JSON.stringify(bad)), {
     stderr: 'Nothing stored: rules[6].when[1].value: rule 7, condition 2: to in needs a list of 1 to 50 values, each one of direct, group, cc, none\n',
@@ -302,7 +314,7 @@ test('import: a set with any problem, not JSON or nothing on stdin stores nothin
   assert.match(r.stderr, /^rules import: the set is not JSON: /)
   r = await ctx.runCli(['rules', 'import', '-'], '')
   assert.match(r.stderr, /^rules import: no set on stdin/)
-  assert.equal(await ctx.appStorage.get(S.KEY), undefined)
+  assert.deepEqual(await ctx.appStorage.get(S.KEY), SEED())
   const bare = `rules import reads the JSON from stdin: pass - and pipe it in (… | ccc inbox rules import -)\nUsage: ${RC.USAGE_RULES}\n(ccc inbox help for details)\n`
   assert.deepEqual(await ctx.runCli(['rules', 'import', 'file.json']), { stderr: bare, code: 2 })
   assert.deepEqual(await ctx.runCli(['rules', 'import'], JSON.stringify(d)), { stderr: bare, code: 2 })
@@ -359,7 +371,8 @@ test('rules test: lists at most 20 items, then a count', async () => {
   const ctx = fakeCtx()
   ctx.addProvider('bronos.mail', fakeFeedV2(MAIL, Array.from({ length: 25 }, (_, i) => item2(`m${i}`, { title: `M${i}`, time: NOW - i * 60000 }))))
   const inbox = await start(ctx)
-  const lines = (await ctx.runCli(['rules', 'test', '5'])).stdout.trimEnd().split('\n')
+  // Rule 4 of the defaults: sourceKind is mail.
+  const lines = (await ctx.runCli(['rules', 'test', '4'])).stdout.trimEnd().split('\n')
   assert.equal(lines.length, 3 + 20 + 1)
   assert.equal(lines.at(-1), '  … and 5 more')
   inbox.dispose()
@@ -380,7 +393,7 @@ test('a command cancelled by the app (the 30 s limit, Ctrl+C) stores nothing', a
   const ac = new AbortController()
   ac.abort()
   assert.deepEqual(await ctx.runCli(['rules', 'add', lead()], '', ac.signal), { stderr: 'Nothing stored: the command was cancelled.\n', code: 1 })
-  assert.equal(await ctx.appStorage.get(S.KEY), undefined)
+  assert.deepEqual(await ctx.appStorage.get(S.KEY), SEED())
   inbox.dispose()
 })
 
@@ -405,7 +418,7 @@ test('usage errors exit 2 with the usage line', async () => {
   for (const [argv, m] of cases) assert.deepEqual(await ctx.runCli(argv), { stderr: `${m}\nUsage: ${RC.USAGE_RULES}\n(ccc inbox help for details)\n`, code: 2 }, argv.join(' '))
   const g = await ctx.runCli(['groups', 'rename', 'now'])
   assert.deepEqual(g, { stderr: `groups rename needs a name\nUsage: ${RC.USAGE_GROUPS}\n(ccc inbox help for details)\n`, code: 2 })
-  assert.equal(await ctx.appStorage.get(S.KEY), undefined)
+  assert.deepEqual(await ctx.appStorage.get(S.KEY), SEED())
   inbox.dispose()
 })
 

@@ -7,11 +7,11 @@
 // lines, keys) live in rowlogic.js, pure and tested; this file only builds elements and handles input.
 //
 // Built once: the toolbar (the search field must keep its caret and text while state messages
-// redraw the rest). Redrawn on every state: the chips, the source lines, the groups or the Done view
+// redraw the rest). Redrawn on every state: the chips, the source lines, the groups or the Read view
 // or the search results, the undo toast. The app draws the title bar (updated time, refresh, the gear
 // to Inbox's settings page) and the agenda slot; this page draws no settings.
 //
-// The page tells the host when it comes into sight or its window gets focus (`visible`), so a Done in
+// The page tells the host when it comes into sight or its window gets focus (`visible`), so a snooze in
 // another window shows here at once. A 15 s timer redraws the ages; a 1 s one drops the undo toast
 // when its time is up.
 
@@ -79,7 +79,7 @@ function button(label, onclick, title, cls) {
 
 // ---- the toolbar (built once) ----
 
-const search = el('input', { type: 'search', id: 'q', placeholder: 'Search', 'aria-label': 'Search every item, Rest and Done included (/)', autocomplete: 'off', spellcheck: 'false' })
+const search = el('input', { type: 'search', id: 'q', placeholder: 'Search', 'aria-label': 'Search every item, Rest and read ones included (/)', autocomplete: 'off', spellcheck: 'false' })
 const chips = el('div', { class: 'chips', role: 'group', 'aria-label': 'Show' })
 
 function sendSearch() {
@@ -286,11 +286,11 @@ function rowEl(r, groupId) {
   const wrongBtn = (a, cls) => button(a.label, () => toggleWrong(m.key), 'Say where it belongs and what was wrong', cls)
   if (undo) main.append(el('span', { class: 'undo-line' }, undoBtn(undo), wrong ? wrongBtn(wrong, 'cc-ghost') : null))
   li.append(main)
-  // The strip: the item's own Done and Snooze, the source's actions, then Wrong? (the mock-up's order).
+  // The strip: Inbox's own Snooze, the source's actions (Mark read `e`, Mark unread `u`), then Wrong? (the mock-up's order).
   const strip = []
   for (const a of m.actions) {
-    if (a.own && a.id === 'done') strip.push(button('Done', () => done(m.key), 'Done (e): hidden until something new happens in it'))
-    else if (a.own && a.id === 'snooze') strip.push(button('Snooze', () => { ui.sel = m.key; ui.menu = ui.menu === m.key ? null : m.key; render() }, 'Snooze (s)'))
+    if (a.own && a.id === 'snooze') strip.push(button('Snooze', () => { ui.sel = m.key; ui.menu = ui.menu === m.key ? null : m.key; render() }, 'Snooze (s)'))
+    else if (!a.own && (a.id === 'markRead' || a.id === 'markUnread')) strip.push(button(a.label, () => sourceAct(m.key, a.id), `${a.label} in ${m.source} (${a.id === 'markRead' ? 'e' : 'u'})`))
     else strip.push(button(a.label, () => post('act', { key: m.key, action: a.id }), `${a.label} in ${m.source}`))
   }
   if (!undo && wrong) strip.push(wrongBtn(wrong))
@@ -302,17 +302,6 @@ function rowEl(r, groupId) {
   // action strip.
   if (ui.wrong && ui.wrong.key === m.key && m.rowActions.some((a) => a.id === 'wrong')) return [li, el('li', { class: 'wrong-item' }, wrongFormEl(r, groupId))]
   return [li]
-}
-
-function doneRowEl(e) {
-  const m = doneRowModel(e)
-  const li = rowShell(m.key, m, 'done-row')
-  li.append(
-    el('div', { class: 'cc-row-main' }, el('span', { class: 'cc-row-title', text: m.title, title: m.title }), el('span', { class: 'cc-row-meta', text: m.meta })),
-    el('span', { class: 'cc-row-actions' }, button('Back to Inbox', () => post('restore', { key: m.key }), 'Show it in the list again: the rules place it'))
-  )
-  onRowClick(li, m.key, m.canOpen)
-  return li
 }
 
 function groupEl(g) {
@@ -442,17 +431,17 @@ function render() {
     body.append(el('div', { class: 'search-h cc-muted', text: searchHeader(model) }))
   }
   for (const g of model.groups) body.append(groupEl(g))
-  if (model.done.length) {
-    const ul = el('ul', { class: 'cc-list', 'aria-label': 'Done' })
-    for (const e of model.done) ul.append(doneRowEl(e))
-    if (model.kind === 'search') body.append(el('div', { class: 'cc-group' }, el('div', { class: 'cc-group-title', text: 'Done, no longer in a source' }), ul))
+  if (model.read.length) {
+    const ul = el('ul', { class: 'cc-list', 'aria-label': 'Read' })
+    for (const r of model.read) ul.append(...rowEl(r, null))
+    if (model.kind === 'search') body.append(el('div', { class: 'cc-group' }, el('div', { class: 'cc-group-title', text: 'Read' }), ul))
     else body.append(ul)
-    if (model.kind === 'done' && state.done.count > model.done.length) body.append(el('div', { class: 'more cc-muted', text: `${state.done.count - model.done.length} older not shown` }))
+    if (model.more > 0) body.append(el('div', { class: 'more cc-muted', text: `${model.more} older not shown` }))
   }
   if (model.empty) body.append(emptyEl(model.empty))
 
   if (state.undo && Date.now() < state.undo.until) {
-    toast.append(el('div', { class: 'toast', role: 'status' }, el('span', { class: 'text', text: String(state.undo.label || '') }), button('Undo', () => post('undo'), 'Undo (u)', 'cc-ghost')))
+    toast.append(el('div', { class: 'toast', role: 'status' }, el('span', { class: 'text', text: String(state.undo.label || '') }), button('Undo', () => post('undo', { id: state.undo.until }), 'Undo (u)', 'cc-ghost')))
   }
   if (inForm) {
     const n = body.querySelector(`.wrong-form [name="${CSS.escape(inForm.name)}"]`)
@@ -469,10 +458,16 @@ function render() {
 
 // ---- actions ----
 
+/** A drawn row as keyAction reads it: read or snoozed, and what the source offers (open, Mark read, Mark unread). */
+function keyRow(r) {
+  const has = (id) => Array.isArray(r.actions) && r.actions.some((a) => a && a.id === id)
+  return { read: r.read === true, snoozed: r.snoozed === true, canOpen: r.canOpen === true, canRead: has('markRead'), canUnread: has('markUnread') }
+}
+
 function rowByKey(key) {
   if (!model) return null
-  for (const g of model.groups) for (const r of g.rows) if (r.key === key) return { done: r.done, snoozed: r.snoozed, canOpen: r.canOpen === true }
-  for (const e of model.done) if (e.key === key) return { done: true, canOpen: e.live === true }
+  for (const g of model.groups) for (const r of g.rows) if (r.key === key) return keyRow(r)
+  for (const r of model.read) if (r.key === key) return keyRow(r)
   return null
 }
 
@@ -484,7 +479,9 @@ function leave(key, msg) {
   post(msg.type, msg)
   render()
 }
-const done = (key) => leave(key, { type: 'done', key })
+// Mark read and unread are the source's actions: the row leaves its list once the source says so, so the selection
+// moves now (a button click and `e` / `u` alike). The host shows Undo after a Mark read.
+const sourceAct = (key, action) => leave(key, { type: 'act', key, action })
 const snooze = (key, choice) => leave(key, { type: 'snooze', key, choice })
 
 function focusSel() {
@@ -500,7 +497,8 @@ document.addEventListener('keydown', (ev) => {
   if (ev.target && ev.target.closest && ev.target.closest('input, select, textarea')) return
   // A key on a button (Enter, Space) is that button's.
   if ((ev.key === 'Enter' || ev.key === ' ') && ev.target && ev.target.closest && ev.target.closest('button, summary')) return
-  const act = keyAction(ui, ev.key, selectableKeys(model), rowByKey, { alt: ev.altKey, ctrl: ev.ctrlKey, meta: ev.metaKey })
+  const undoLive = Boolean(state.undo && Date.now() < state.undo.until)
+  const act = keyAction({ ...ui, undo: undoLive }, ev.key, selectableKeys(model), rowByKey, { alt: ev.altKey, ctrl: ev.ctrlKey, meta: ev.metaKey })
   if (!act) return
   ev.preventDefault()
   if (act.type === 'select') {
@@ -508,7 +506,7 @@ document.addEventListener('keydown', (ev) => {
     render()
     focusSel()
   } else if (act.type === 'open') post('open', { key: act.key })
-  else if (act.type === 'done') done(act.key)
+  else if (act.type === 'act') sourceAct(act.key, act.action)
   else if (act.type === 'menu') {
     ui.menu = act.key
     render()
@@ -517,7 +515,7 @@ document.addEventListener('keydown', (ev) => {
     ui.menu = null
     render()
     focusSel()
-  } else if (act.type === 'undo') post('undo')
+  } else if (act.type === 'undo') post('undo', state.undo ? { id: state.undo.until } : {}) // the toast's id: a replaced one is refused
   else if (act.type === 'search') {
     search.focus()
     search.select()
@@ -550,7 +548,7 @@ ccPanel.onMessage((m) => {
   } else if (m.type === 'notice' && typeof m.text === 'string') showNotice(m.text)
 })
 
-// Another window may have marked something done: ask for the shared state again when seen.
+// Another window may have snoozed something: ask for the shared state again when seen.
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') post('visible')
 })

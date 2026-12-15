@@ -18,17 +18,19 @@ const MAX_TRACE_LINES = 60
 
 const HELP = `ccc inbox: the list of what needs you, in groups by your rules (bronos.inbox)
 
-  ccc inbox [list]                       the groups, each row numbered, with its badge, title, age, ref and the rule that placed it
-  ccc inbox open <n|ref>                 open the item in its own plugin (marks nothing done)
+  ccc inbox [list]                       the groups (unread items only), each row numbered, with its badge, title, age, ref and the rule that placed it
+  ccc inbox list --read                  the Read view: read items, newest first, numbered for unread
+  ccc inbox open <n|ref>                 open the item in its own plugin
   ccc inbox act <n|ref> <action>         run one of the item's own actions at its source (markRead, ...)
-  ccc inbox done <n|ref>                 mark it done in Inbox (the source is not touched)
-  ccc inbox undo                         take back the last done or snooze (within 6 seconds)
-  ccc inbox why <n|ref>                  the full trace: each rule checked, and why it did not hold
+  ccc inbox read <n|ref>                 mark it read at its source: it moves to the Read view
+  ccc inbox unread <n|ref>               mark it unread at its source (<n> counts in list --read): it is back in the list
+  ccc inbox undo                         take back the last read or snooze (within 6 seconds)
+  ccc inbox why <n|ref>                  the full trace: each rule checked, and why it did not hold (a read item: no rule runs)
   ccc inbox snooze <n|ref> <choice>      choice: 1h, afternoon, tomorrow or changes (until the item changes)
   ccc inbox help                         this text
 
-<n> is the number in the list as it stands now; <ref> is the stable reference printed at the end of each
-row (<pluginId>:<id>).
+<n> is the number in the list as it stands now (for unread, in list --read); <ref> is the stable reference
+printed at the end of each row (<pluginId>:<id>), in either list.
 
 Rules and groups. Without a flag a command works on the set in effect in this window: this project's own
 set when it has one, else the global rules. --global works on the global set; --project on this project's
@@ -82,12 +84,13 @@ const refOf = (row) => `${row.calendar ? CAL_REF : oneLine(row.pluginId, 80)}:${
  * The list as the groups hold it: a header per non-empty group, then its numbered rows with the reason
  * (the rule that placed the row) under each. Rows come in group order; the first MAX_ROWS are shown.
  * `setName` goes in the first line when given (the host gives it for a project's own rules only).
+ * `read`: the Read view (`list --read`), one group, newest first, nothing placed.
  */
-function formatList(rows, now, setName = null) {
-  if (!rows.length) return 'Inbox zero.\n'
+function formatList(rows, now, setName = null, { read = false } = {}) {
+  if (!rows.length) return read ? 'Nothing read.\n' : 'Inbox zero.\n'
   const by = setName ? ` by ${oneLine(setName, 40)}` : ''
   const shown = rows.slice(0, MAX_ROWS)
-  const out = [`Inbox: ${rows.length} item${rows.length === 1 ? '' : 's'}${by}${rows.length > shown.length ? ` (first ${shown.length} shown)` : ''}`]
+  const out = [`${read ? 'Read' : 'Inbox'}: ${rows.length} item${rows.length === 1 ? '' : 's'}${by}${rows.length > shown.length ? ` (first ${shown.length} shown)` : ''}`]
   const totals = new Map()
   for (const r of rows) totals.set(r.groupId, (totals.get(r.groupId) || 0) + 1)
   let last = null
@@ -126,12 +129,20 @@ function formatWhy(row, traceText, setName = null) {
   return `${out.join('\n')}\n`
 }
 
-/** @returns {{ cmd: string, target?: string, choice?: string, action?: string } | { error: string }} */
+/** `why` on a read item: it is in the Read view, placed by nothing (rule 2: read items are out before any placement). */
+function formatWhyRead(row) {
+  return `${oneLine(row.title, MAX_TITLE)} (${refOf(row)})\nread: in the Read view (ccc inbox list --read), not placed: read items are out of the list before any rule or placement runs. Mark it unread to place it again.\n`
+}
+
+/** @returns {{ cmd: string, target?: string, choice?: string, action?: string, read?: boolean } | { error: string }} */
 function parse(argv) {
   const [cmd = 'list', ...rest] = argv
-  const usage = (m) => ({ error: `${m}\nUsage: ccc inbox [list] | open <n|ref> | act <n|ref> <action> | done <n|ref> | undo | why <n|ref> | snooze <n|ref> ${CHOICES.join('|')} | rules ... | groups ... | help` })
+  const usage = (m) => ({ error: `${m}\nUsage: ccc inbox [list [--read]] | open <n|ref> | act <n|ref> <action> | read <n|ref> | unread <n|ref> | undo | why <n|ref> | snooze <n|ref> ${CHOICES.join('|')} | rules ... | groups ... | help` })
   if (cmd === 'help' || cmd === '--help' || cmd === '-h') return { cmd: 'help' }
-  if (cmd === 'list') return rest.length ? usage('list takes no arguments') : { cmd }
+  if (cmd === 'list') {
+    if (!rest.length) return { cmd }
+    return rest.length === 1 && rest[0] === '--read' ? { cmd, read: true } : usage('list takes only --read')
+  }
   if (cmd === 'undo') return rest.length ? usage('undo takes no arguments') : { cmd }
   if (cmd === 'act') {
     if (!rest.length) return usage('act needs a number or a ref and an action id')
@@ -140,7 +151,7 @@ function parse(argv) {
     if (!ACTION_ID.test(rest[1])) return usage(`bad action id "${oneLine(rest[1], 40)}"`)
     return { cmd, target: rest[0], action: rest[1] }
   }
-  if (cmd === 'open' || cmd === 'done' || cmd === 'why') {
+  if (cmd === 'open' || cmd === 'read' || cmd === 'unread' || cmd === 'why') {
     if (!rest.length) return usage(`${cmd} needs a number or a ref (see ccc inbox)`)
     if (rest.length > 1) return usage(`${cmd} takes one number or ref`)
     return { cmd, target: rest[0] }
@@ -155,12 +166,15 @@ function parse(argv) {
   return usage(`unknown command "${oneLine(cmd, 40)}"`)
 }
 
-/** A row of the current list by number or ref, or an error message. */
-function resolve(rows, target) {
+/** A row of the current list by number or ref, or an error message. `read`: the rows are the Read view's. */
+function resolve(rows, target, { read = false } = {}) {
   if (/^\d+$/.test(target)) {
     const n = Number(target)
     const row = rows[n - 1]
-    if (!row) return { error: rows.length ? `No item ${n}: the list has ${rows.length} (ccc inbox).` : 'No item: the inbox is empty.' }
+    if (!row) {
+      if (read) return { error: rows.length ? `No item ${n}: the Read view has ${rows.length} (ccc inbox list --read).` : 'No item: nothing is read.' }
+      return { error: rows.length ? `No item ${n}: the list has ${rows.length} (ccc inbox).` : 'No item: the inbox is empty.' }
+    }
     return { row }
   }
   // A ref is printable, so it is cut and cleaned (refOf): two ids that differ only past 120
@@ -178,4 +192,4 @@ function when(t) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
-module.exports = { HELP, CHOICES, MAX_ROWS, MAX_TITLE, oneLine, age, refOf, formatList, formatWhy, parse, resolve, when }
+module.exports = { HELP, CHOICES, MAX_ROWS, MAX_TITLE, oneLine, age, refOf, formatList, formatWhy, formatWhyRead, parse, resolve, when }

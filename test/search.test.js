@@ -31,15 +31,11 @@ test('empty or blank query matches nothing; no regex', () => {
   assert.deepEqual(search('.*', [item('a', { title: 'abc' })]), [])
 })
 
-test('Done items are found and marked, live or stored-title only', () => {
-  const items = [item('a', { title: 'Plan review' }), item('b', { title: 'Other' })]
-  const done = [
-    { pluginId: 'bronos.mail', id: 'a', title: 'Plan review', at: 2 },
-    { pluginId: 'bronos.chat', id: 'gone', title: 'Old plan thread', at: 1 },
-  ]
-  const r = search('plan', items, done)
-  assert.deepEqual(r.map((x) => [x.id, x.done, x.item !== null]), [['a', true, true], ['gone', true, false]])
-  assert.equal(search('other', items, done)[0].done, false)
+test('read items are found too, in the order given; no Done any more', () => {
+  const items = [item('a', { title: 'Plan review', read: true }), item('b', { title: 'Plan other', read: false })]
+  const r = search('plan', items)
+  assert.deepEqual(r.map((x) => [x.id, x.item.read]), [['a', true], ['b', false]])
+  assert.equal('done' in r[0], false)
 })
 
 test('an annotator line on the merged item is searched (the host sets it only while it is current)', () => {

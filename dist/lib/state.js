@@ -1,15 +1,17 @@
 'use strict'
-// Done, snooze and undo (design "Done and snooze"), kept in ctx.appStorage: app-wide, so done in
-// one window is done in all. App storage has no compare-and-set (each call is atomic, a get then a
+// Snooze and its undo (design-v2 "Read items and the Read view"), kept in ctx.appStorage: app-wide, so
+// snoozed in one window is snoozed in all. App storage has no compare-and-set (each call is atomic, a get then a
 // set is not, and nothing tells another window of a write), so there is no shared record to
 // read-modify-write: **one key per item**. Two windows acting on different items never collide; on
 // the same item the last write wins, which is the same intent either way. Another window's change
 // is seen on the next `load()` (the host reloads every 60 s and when the panel comes into view).
 //
-// An entry: `{ pluginId, id, title, badge, kind: 'done' | 'snooze', rev, at, until (null: until it
-// changes), seen, notified? }`. Rules:
-// - done hides the item while its `rev` is the one stored; a new rev (a reply, a comment, a status
-//   change) brings it back marked "back" until the person acts on it again or opens it;
+// An entry: `{ pluginId, id, title, badge, kind: 'snooze', rev, at, until (null: until it changes),
+// seen, notified? }`. Rules:
+// - Inbox 0.7.0 has no Done (read items are the Read view, decided by the source's read state): a stored
+//   `kind: 'done'` entry of an older Inbox is not an entry here (treated as absent, never deleted: a delete
+//   has no condition and could erase a snooze another window just wrote), so an item marked Done but still
+//   unread comes back, unread; a later snooze of that item overwrites the key;
 // - snooze hides it until `until`, or until its rev changes ("until it changes", and a new reply
 //   wakes any snooze early); once woken it gets the snooze-back bonus for the rest of that day;
 // - an entry not seen for 14 days (its item gone from every feed) is dropped by `prune`.
@@ -63,21 +65,18 @@ function untilOf(choice, now, times = DEFAULT_TIMES) {
   throw new Error(`inbox: unknown snooze "${choice}" (${SNOOZE_CHOICES.slice(0, -1).join(', ')} or ${SNOOZE_CHOICES[SNOOZE_CHOICES.length - 1]})`)
 }
 
-const isEntry = (v) =>
-  typeof v === 'object' && v !== null && typeof v.pluginId === 'string' && typeof v.id === 'string' && (v.kind === 'done' || v.kind === 'snooze')
+const isEntry = (v) => typeof v === 'object' && v !== null && typeof v.pluginId === 'string' && typeof v.id === 'string' && v.kind === 'snooze'
 
 /** The state over one app-wide store. `store` is ctx.appStorage. */
 function createState(store) {
   /** rank key -> entry, as of the last load (plus this window's own writes). */
   let entries = new Map()
-  /** The undo token of this window's last Done. */
-  let lastDone = null
   /**
    * This window's own writes and deletes while a load runs (rank key -> entry, or null for a
    * delete), applied over what the load read before it swaps the map in. A load is one `keys()`
-   * then one `get` per entry, so a Done whose set lands after the key list was read, or a restore
+   * then one `get` per entry, so a snooze whose set lands after the key list was read, or a restore
    * of a key already read, would otherwise be undone in memory until the next load (up to a
-   * minute: a Done item back on screen, a restored one still hidden). lib/jev.js keeps its own
+   * minute: a snoozed item back on screen, a restored one still hidden). lib/jev.js keeps its own
    * answers the same way. Null while no load runs; overlapping loads share it until the last ends.
    */
   let during = null
@@ -96,6 +95,9 @@ function createState(store) {
       const next = new Map()
       for (const k of keys) {
         const v = await store.get(k)
+        // An older Inbox's Done entry is not an entry (isEntry), so it is treated as absent. Never deleted here: a
+        // delete has no condition, and another window may have written a snooze under the same key since the read.
+        // The next write of that key (a snooze) replaces it.
         if (isEntry(v)) next.set(rankKey(v.pluginId, v.id), v)
       }
       for (const [key, entry] of mine) {
@@ -118,7 +120,7 @@ function createState(store) {
   }
 
   // Memory first (the panel is redrawn from it at once), then the store. A store call that fails
-  // puts memory back, so a Done that was never stored does not hide the item here only until the
+  // puts memory back, so a snooze that was never stored does not hide the item here only until the
   // next load, and the caller's error (the panel's notice) is the whole story.
   async function write(entry) {
     const key = rankKey(entry.pluginId, entry.id)
@@ -146,34 +148,15 @@ function createState(store) {
     }
   }
 
-  /** What this entry says about the item now: hidden, its bonus, back with something new. */
-  function judge(entry, item, now, bonus, doneReturns) {
+  /** What this snooze entry says about the item now: hidden, its bonus, back with something new. */
+  function judge(entry, item, now, bonus) {
     if (!entry) return { hidden: false, extra: 0, back: false }
     const changed = item.rev !== entry.rev
-    if (entry.kind === 'done') return changed && doneReturns ? { hidden: false, extra: 0, back: true } : { hidden: true, extra: 0, back: false }
-    // snooze
     const timeUp = entry.until !== null && entry.until !== undefined && now >= entry.until
     if (!changed && !timeUp) return { hidden: true, extra: 0, back: false }
     const wokeAt = timeUp ? entry.until : now
     const today = now < startOfDay(wokeAt) + 24 * 3600000 && now >= startOfDay(wokeAt)
     return { hidden: false, extra: today ? bonus : 0, back: changed }
-  }
-
-  /**
-   * The `state` argument of rank.js for this moment. `doneReturns: false` (the setting "A done item
-   * comes back when it changes" off) keeps a done item hidden whatever happens to it.
-   */
-  function view(now, bonus, { doneReturns = true } = {}) {
-    const at = (key, item) => judge(entries.get(key), item, now, bonus, doneReturns)
-    return { hidden: (k, it) => at(k, it).hidden, extra: (k, it) => at(k, it).extra, back: (k, it) => at(k, it).back }
-  }
-
-  /** Mark a row done (at its current rev). Returns the undo token: the entry it replaced, or none. */
-  async function done(row, now) {
-    const prev = entries.get(rankKey(row.pluginId, row.id)) || null
-    await write({ pluginId: row.pluginId, id: row.id, title: row.title, badge: row.badge, kind: 'done', rev: row.rev, at: now, seen: now })
-    lastDone = { pluginId: row.pluginId, id: row.id, prev }
-    return lastDone
   }
 
   /** Snooze a row until `until` (ms) or until it changes (`until` null). Returns the undo token. */
@@ -183,54 +166,24 @@ function createState(store) {
     return { pluginId: row.pluginId, id: row.id, prev }
   }
 
-  // --- v2 (design-v2 "Inbox's own memory"): rules place items, so there is no score to lift. ---
+  // --- v2: rules place items, so there is no score to lift. ---
 
   /**
-   * Hidden or back for a live item (feed v2 shape: `source`, `id`, `rev`). Done hides it while the
-   * `rev` is the stored one; a different rev returns it as "back" (a read or label change leaves the
-   * rev alone, so it does not). A snooze hides until its time or a rev change; once woken the item
-   * is placed by the rules like any other, marked "back". `doneReturns: false` keeps done hidden.
+   * Hidden or back for a live item (feed v2 shape: `source`, `id`, `rev`). A snooze hides until its time or
+   * a rev change (a read or label change leaves the rev alone); once woken the item is placed by the rules
+   * like any other, marked "back".
    */
-  function status(item, now, { doneReturns = true } = {}) {
-    const j = judge(entries.get(rankKey(item.source, item.id)), item, now, 0, doneReturns)
+  function status(item, now) {
+    const j = judge(entries.get(rankKey(item.source, item.id)), item, now, 0)
     return { hidden: j.hidden, back: j.back || (j.extra === 0 && !j.hidden && entries.has(rankKey(item.source, item.id))) }
   }
 
-  /**
-   * The Done view: done entries newest first, each with the live title when the item is still in
-   * `liveByKey` (a Map of rank key -> feed item), else the stored one. A done entry whose live item
-   * has a different `rev` has come back (the entry stays, see judge()), so it is not listed: it is
-   * in the Inbox marked "back", and search must not mark it Done either.
-   */
-  function doneList(liveByKey = new Map()) {
-    return [...entries.values()]
-      .filter((e) => {
-        if (e.kind !== 'done') return false
-        const live = liveByKey.get(rankKey(e.pluginId, e.id))
-        return !(live && live.rev !== e.rev)
-      })
-      .sort((a, b) => b.at - a.at)
-      .map((e) => {
-        const live = liveByKey.get(rankKey(e.pluginId, e.id))
-        return { pluginId: e.pluginId, id: e.id, title: (live && live.title) || e.title || '', at: e.at, live: Boolean(live) }
-      })
-  }
-
-  /** Take back the last Done of this window ("u", the toast); returns whether there was one. */
-  async function undoLastDone() {
-    if (!lastDone) return false
-    const token = lastDone
-    lastDone = null
-    await undo(token)
-    return true
-  }
-
-  /** Put an item back in the inbox (the "Back to inbox" button, opening a "back" item). */
+  /** End an item's mark (opening a woken snooze: it was seen). */
   async function restore(pluginId, id) {
     if (entries.has(rankKey(pluginId, id))) await remove(pluginId, id)
   }
 
-  /** Undo a done or snooze: the entry before it comes back (or none). */
+  /** Undo a snooze: the entry before it comes back (or none). */
   async function undo(token) {
     if (!token) return
     if (token.prev) await write(token.prev)
@@ -262,15 +215,7 @@ function createState(store) {
     for (const e of [...entries.values()]) if (now - (e.seen || e.at || 0) > KEEP_MS) await remove(e.pluginId, e.id)
   }
 
-  /** Today's done and snoozed items, newest first (the "Done & snoozed" view). */
-  function today(now) {
-    const from = startOfDay(now)
-    return [...entries.values()]
-      .filter((e) => e.at >= from || (e.kind === 'snooze' && (e.until === null || e.until === undefined || e.until > now)))
-      .sort((a, b) => b.at - a.at)
-  }
-
-  return { load, view, status, doneList, undoLastDone, done, snooze, restore, undo, woken, markNotified, touch, prune, today, entries: () => entries }
+  return { load, status, snooze, restore, undo, woken, markNotified, touch, prune, entries: () => entries }
 }
 
 module.exports = { createState, storageKey, untilOf, startOfDay, rankKey, KEEP_MS, SNOOZE_CHOICES, DEFAULT_TIMES }

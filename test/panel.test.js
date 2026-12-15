@@ -36,7 +36,7 @@ const row = (id, o = {}) => ({
 })
 const source = (pluginId, o = {}) => ({ pluginId, label: pluginId.slice(2), badge: 'X', color: 'blue', kind: 'other', state: 'ok', message: null, error: null, stale: false, asOf: null, loaded: true, refused: 0, overCap: 0, count: 0, shown: 0, ...o })
 const group = (id, rows, o = {}) => ({ id, name: id[0].toUpperCase() + id.slice(1), collapsed: false, badge: true, count: rows.length, unread: 0, rows, ...o })
-const stateOf = (o = {}) => ({ type: 'state', version: 2, now: NOW, groups: [], sources: [], done: { count: 0, rows: [] }, search: null, undo: null, agenda: 'top', ...o })
+const stateOf = (o = {}) => ({ type: 'state', version: 2, now: NOW, groups: [], sources: [], read: { count: 0, rows: [] }, search: null, undo: null, agenda: 'top', ...o })
 
 test('rows: badge, title, from · place (no time), the preview first line, three labels, the reason, the time column', () => {
   const m = R.rowModel(row('c1', { kind: 'mail', preview: 'hello there\nsecond line', labels: ['alert', 'mention:all', 'jira:PROJ-12', 'fourth'] }), NOW)
@@ -110,18 +110,19 @@ test('a DM row: the person with a DM tag (to: direct), never "Direct message" or
   assert.deepEqual([b.head.place, b.message], ['Bob Example', 'ok, merged'])
 })
 
-test('row actions: the source actions without open, then Done and Snooze; marks for back and search hits', () => {
+test('row actions: the source actions without open (its own done too), then Snooze; no Inbox Done; marks for back and search hits', () => {
   const m = R.rowModel(row('c1', { actions: [{ id: 'open', label: 'Open' }, { id: 'markRead', label: 'Mark read' }, { id: 'done', label: 'Archive' }] }), NOW)
   assert.deepEqual(m.actions.map((a) => [a.id, a.label, a.own]), [
     ['markRead', 'Mark read', false],
     ['done', 'Archive', false],
-    ['done', 'Done', true],
     ['snooze', 'Snooze', true],
   ])
   assert.deepEqual(R.rowModel(row('b', { back: true }), NOW).marks, ['back: new activity'])
-  const hit = R.rowModel(row('d', { done: true }), NOW)
-  assert.deepEqual(hit.marks, ['done'])
-  assert.deepEqual(hit.actions.map((a) => a.id), ['markRead'], 'a done hit has no Done or Snooze')
+  // A read row (the Read view, a read search hit): the source's Mark unread, no Snooze; a read hit is marked.
+  const read = R.rowModel(row('d', { read: true, actions: [{ id: 'markUnread', label: 'Mark unread' }] }), NOW)
+  assert.deepEqual(read.marks, [])
+  assert.deepEqual(read.actions.map((a) => a.id), ['markUnread'], 'a read row has no Snooze')
+  assert.deepEqual(R.rowModel(row('d', { read: true, readHit: true }), NOW).marks, ['read'])
   assert.deepEqual(R.rowModel(row('s', { snoozed: true }), NOW).marks, ['snoozed'])
   // A pending Jev answer shows in the reason the rules wrote.
   assert.match(R.rowModel(row('j', { jev: 'pending', reason: 'rule 6: sourceKind is chat · rule 2: Jev…' }), NOW).reason, /Jev…/)
@@ -151,29 +152,30 @@ test('groups: counts, Rest collapsed unless opened, the remembered open state, e
   assert.equal(big.groups[0].more, 249)
 })
 
-test('chips: All, one per source with its shown count and a problem mark, Done; a source filter', () => {
+test('chips: All, one per source with its shown count and a problem mark, Read; a source filter', () => {
   const s = stateOf({
     groups: [group('now', [row('a'), row('m', { src: 'mail' })]), group('rest', [row('r')], { count: 5 })],
     sources: [source('p.chat', { label: 'Chat', color: 'green', shown: 2 }), source('p.mail', { label: 'Mail', color: 'violet; x', shown: 1, state: 'signedOut' })],
-    done: { count: 3, rows: [] },
+    read: { count: 3, rows: [] },
   })
   assert.deepEqual(R.chipsModel(s, 'p.mail'), [
     { filter: 'all', label: 'All', count: 7, on: false },
     { filter: 'p.chat', label: 'Chat', count: 2, color: 'green', problem: false, on: false },
     { filter: 'p.mail', label: 'Mail', count: 1, color: 'grey', problem: true, on: true },
-    { filter: 'done', label: 'Done', count: 3, on: false },
+    { filter: 'read', label: 'Read', count: 3, on: false },
   ])
   const m = R.viewModel(s, { filter: 'p.mail' })
   assert.deepEqual(m.groups.map((g) => [g.id, g.count, g.rows.map((r) => r.id)]), [['now', 1, ['m']]])
-  assert.equal(R.chipFilter('all', 'done'), 'done')
-  assert.equal(R.chipFilter('done', 'done'), 'all')
+  assert.equal(R.chipFilter('all', 'read'), 'read')
+  assert.equal(R.chipFilter('read', 'read'), 'all')
   assert.equal(R.chipFilter('p.chat', 'p.chat'), 'all')
-  assert.equal(R.chipFilter('done', 'p.chat'), 'p.chat')
+  assert.equal(R.chipFilter('read', 'p.chat'), 'p.chat')
   assert.equal(R.chipFilter('all', 'all'), 'all')
   // A filter on a source that left goes back to All.
   assert.equal(R.validFilter(s, 'p.gone'), 'all')
   assert.equal(R.validFilter(s, 'p.chat'), 'p.chat')
-  assert.equal(R.validFilter(s, 'done'), 'done')
+  assert.equal(R.validFilter(s, 'read'), 'read')
+  assert.equal(R.validFilter(s, 'done'), 'all', 'a 0.6 page\'s Done filter is no view now')
 })
 
 test('source error lines: not ok, a failed snapshot, refused and over-cap counts, stale since when', () => {
@@ -193,45 +195,48 @@ test('source error lines: not ok, a failed snapshot, refused and over-cap counts
   assert.deepEqual(R.sourceLines(s, 'p.chat'), [])
 })
 
-test('the Done view: newest first as the host sends it, live or gone, Back to Inbox, empty', () => {
-  const done = { count: 2, rows: [
-    { key: 'p.chat\u0000a', source: 'p.chat', id: 'a', title: 'Lunch?', at: NOW - HOUR, live: true, badge: 'CHAT', color: 'green', label: 'Chat' },
-    { key: 'p.mail\u0000b', source: 'p.mail', id: 'b', title: '', at: NOW - 2 * HOUR, live: false, badge: 'MAIL', color: 'violet', label: 'Mail' },
+test('the Read view: newest first as the host sends it, full rows with the source\'s actions, older not shown, empty', () => {
+  const read = { count: 5, rows: [
+    row('a', { read: true, actions: [{ id: 'markUnread', label: 'Mark unread' }] }),
+    row('b', { src: 'mail', read: true, actions: [] }),
   ] }
-  const s = stateOf({ done, sources: [source('p.chat'), source('p.mail')] })
-  const m = R.viewModel(s, { filter: 'done' })
-  assert.equal(m.kind, 'done')
-  assert.deepEqual(m.done.map((e) => e.id), ['a', 'b'])
+  const s = stateOf({ read, groups: [group('now', [row('u')])], sources: [source('p.chat'), source('p.mail')] })
+  const m = R.viewModel(s, { filter: 'read' })
+  assert.equal(m.kind, 'read')
+  assert.deepEqual(m.groups, [], 'the groups are not drawn in the Read view')
+  assert.deepEqual(m.read.map((r) => r.id), ['a', 'b'])
+  assert.equal(m.more, 3)
   assert.deepEqual(R.selectableKeys(m), ['p.chat\u0000a', 'p.mail\u0000b'])
-  assert.deepEqual(R.doneRowModel(done.rows[0]), { key: 'p.chat\u0000a', badge: 'CHAT', color: 'green', source: 'Chat', title: 'Lunch?', meta: 'done 12:42', canOpen: true })
-  assert.deepEqual(R.doneRowModel(done.rows[1]), { key: 'p.mail\u0000b', badge: 'MAIL', color: 'violet', source: 'Mail', title: '(no title)', meta: 'done 11:42 · no longer in the source', canOpen: false })
-  assert.match(R.viewModel(stateOf({ sources: [source('p.chat')] }), { filter: 'done' }).empty, /^Nothing marked done/)
+  const a = R.rowModel(m.read[0], NOW)
+  assert.deepEqual([a.badge, a.title, a.actions.map((x) => x.id)], ['CHAT', 'T a', ['markUnread']])
+  // All has only the unread groups: the read rows are not in it.
+  assert.deepEqual(R.selectableKeys(R.viewModel(s, { filter: 'all' })), ['p.chat\u0000u'])
+  assert.match(R.viewModel(stateOf({ sources: [source('p.chat')] }), { filter: 'read' }).empty, /^Nothing read\./)
 })
 
-test('search results: grouped as the list, every group open, Done hits marked, the Done chip, no match', () => {
+test('search results: unread hits grouped as the list, every group open, read hits in a Read section, the Read chip, no match', () => {
   const search = {
     query: 'lunch',
-    count: 3,
-    groups: [{ id: 'chat', name: 'Chat', rows: [row('a'), row('d', { done: true })] }, { id: 'rest', name: 'Rest', rows: [row('m', { src: 'mail' })] }],
-    done: [{ key: 'p.mail\u0000old', source: 'p.mail', id: 'old', title: 'Lunch last week', done: true }],
+    count: 4,
+    groups: [{ id: 'chat', name: 'Chat', rows: [row('a'), row('s', { snoozed: true })] }, { id: 'rest', name: 'Rest', rows: [row('m', { src: 'mail' })] }],
+    read: [row('old', { src: 'mail', read: true })],
   }
   const s = stateOf({ search, groups: [group('rest', [], { collapsed: true })], sources: [source('p.chat'), source('p.mail')] })
   const m = R.viewModel(s, { filter: 'all', open: { rest: false } })
   assert.equal(m.kind, 'search')
-  assert.deepEqual(m.groups.map((g) => [g.id, g.open, g.rows.map((r) => r.id)]), [['chat', true, ['a', 'd']], ['rest', true, ['m']]])
-  assert.deepEqual(m.done.map((e) => e.id), ['old'])
-  assert.deepEqual(R.selectableKeys(m), ['p.chat\u0000a', 'p.chat\u0000d', 'p.mail\u0000m', 'p.mail\u0000old'])
-  // A bare Done hit takes its source's badge, colour and label; the header counts what is drawn.
-  assert.deepEqual(R.doneRowModel(m.done[0]).badge, 'X')
-  assert.equal(R.doneRowModel(m.done[0]).source, 'mail')
+  assert.deepEqual(m.groups.map((g) => [g.id, g.open, g.rows.map((r) => r.id)]), [['chat', true, ['a', 's']], ['rest', true, ['m']]])
+  assert.deepEqual(m.read.map((r) => [r.id, r.readHit]), [['old', true]])
+  assert.deepEqual(R.rowModel(m.read[0], NOW).marks, ['read'])
+  assert.deepEqual(R.rowModel(m.groups[0].rows[1], NOW).marks, ['snoozed'])
+  assert.deepEqual(R.selectableKeys(m), ['p.chat\u0000a', 'p.chat\u0000s', 'p.mail\u0000m', 'p.mail\u0000old'])
   assert.equal(R.searchHeader(m), '4 found for “lunch”')
   assert.equal(R.searchHeader(R.viewModel(s, { filter: 'p.mail' })), '2 found for “lunch”')
   assert.equal(R.searchHeader({ drawn: 4, query: 'q', cut: 6 }), '4 found for “q”, 6 more not shown: narrow the search')
   assert.deepEqual(R.viewModel(s, { filter: 'p.mail' }).groups.map((g) => g.id), ['rest'])
-  const doneOnly = R.viewModel(s, { filter: 'done' })
-  assert.deepEqual(doneOnly.groups.map((g) => g.rows.map((r) => r.id)), [['d']])
-  assert.deepEqual(doneOnly.done.map((e) => e.id), ['old'])
-  const none = R.viewModel(stateOf({ search: { query: 'zzz', count: 0, groups: [], done: [] }, sources: [source('p.chat')] }), { filter: 'all' })
+  const readOnly = R.viewModel(s, { filter: 'read' })
+  assert.deepEqual(readOnly.groups, [])
+  assert.deepEqual(readOnly.read.map((r) => r.id), ['old'])
+  const none = R.viewModel(stateOf({ search: { query: 'zzz', count: 0, groups: [], read: [] }, sources: [source('p.chat')] }), { filter: 'all' })
   assert.equal(none.empty, 'No match for “zzz”.')
 })
 
@@ -244,9 +249,10 @@ test('empty states: no source, loading, inbox zero, nothing from one source', ()
   assert.equal(R.viewModel(s, { filter: 'all' }).empty, null)
 })
 
-test('keys: j/k move, Enter opens, e done, s menu then 1-4, Esc, u undo, / search', () => {
+test('keys: j/k move, Enter opens, e Mark read, u Undo while a toast is live else Mark unread, s menu then 1-4, Esc, / search', () => {
   const keys = ['a', 'gone', 'b', 'nope']
-  const rowOf = (k) => (k === 'gone' ? { done: true, canOpen: false } : k === 'nope' ? { canOpen: false } : { canOpen: true })
+  // `gone`: a read row offering Mark unread; `nope`: a source with no read state (no Mark read or unread).
+  const rowOf = (k) => (k === 'gone' ? { read: true, canOpen: false, canUnread: true } : k === 'nope' ? { canOpen: false } : { canOpen: true, canRead: true })
   const A = (ui, key, mods) => R.keyAction({ menu: null, searching: false, ...ui }, key, keys, rowOf, mods)
   assert.deepEqual(A({ sel: 'a' }, 'j'), { type: 'select', key: 'gone' })
   assert.deepEqual(A({ sel: 'a' }, 'ArrowDown'), { type: 'select', key: 'gone' })
@@ -255,15 +261,20 @@ test('keys: j/k move, Enter opens, e done, s menu then 1-4, Esc, u undo, / searc
   assert.deepEqual(A({ sel: null }, 'j'), { type: 'select', key: 'a' })
   assert.deepEqual(A({ sel: 'b' }, 'Enter'), { type: 'open', key: 'b' })
   assert.equal(A({ sel: 'nope' }, 'Enter'), null, 'an item with no open action does not open')
-  assert.deepEqual(A({ sel: 'b' }, 'e'), { type: 'done', key: 'b' })
+  assert.deepEqual(A({ sel: 'b' }, 'e'), { type: 'act', key: 'b', action: 'markRead' })
   assert.deepEqual(A({ sel: 'b' }, 's'), { type: 'menu', key: 'b' })
-  assert.equal(A({ sel: 'gone' }, 'e'), null, 'a Done entry is not done again')
-  assert.equal(A({ sel: 'gone' }, 's'), null)
+  assert.equal(A({ sel: 'gone' }, 'e'), null, 'a read row is not marked read again')
+  assert.equal(A({ sel: 'nope' }, 'e'), null, 'no Mark read at the source: nothing')
+  assert.equal(A({ sel: 'gone' }, 's'), null, 'a read row is not snoozed')
+  assert.deepEqual(A({ sel: 'gone' }, 'u'), { type: 'act', key: 'gone', action: 'markUnread' })
+  assert.deepEqual(A({ sel: 'gone', undo: true }, 'u'), { type: 'undo' }, 'a live toast wins')
+  assert.equal(A({ sel: 'nope' }, 'u'), null)
   assert.deepEqual(A({ sel: 'b', menu: 'b' }, '3'), { type: 'snooze', key: 'b', choice: 'tomorrow' })
   assert.deepEqual(A({ sel: 'b', menu: 'b' }, '1'), { type: 'snooze', key: 'b', choice: '1h' })
   assert.deepEqual(A({ sel: 'b', menu: 'b' }, 'Escape'), { type: 'closeMenu' })
   assert.equal(A({ sel: 'b', menu: 'b' }, 'e'), null)
-  assert.deepEqual(A({ sel: 'b' }, 'u'), { type: 'undo' })
+  assert.deepEqual(A({ sel: 'b', undo: true }, 'u'), { type: 'undo' })
+  assert.equal(A({ sel: 'b' }, 'u'), null, 'no toast and no Mark unread: nothing')
   assert.deepEqual(A({ sel: 'b' }, '/'), { type: 'search' })
   assert.deepEqual(A({ sel: 'b', searching: true }, 'Escape'), { type: 'leaveSearch' })
   assert.equal(A({ sel: 'b' }, 'Escape'), null)
@@ -333,7 +344,7 @@ test('hostile text stays plain strings; colours outside the palette become grey;
   assert.equal(R.colorName('red; background:url(x)'), 'grey')
   assert.equal(R.colorName(undefined), 'grey')
   // Odd shapes from an older or broken host do not throw.
-  assert.doesNotThrow(() => R.viewModel({ groups: 'x', sources: null, done: null }, { filter: 'all' }))
+  assert.doesNotThrow(() => R.viewModel({ groups: 'x', sources: null, read: null }, { filter: 'read' }))
   assert.doesNotThrow(() => R.rowModel({ labels: 'x', actions: [null, 3, { id: 1 }], from: 'x', place: 7 }, NOW))
   // main.js builds every element with textContent: no markup sinks at all.
   const src = fs.readFileSync(path.join(__dirname, '..', 'panels', 'main.js'), 'utf8')

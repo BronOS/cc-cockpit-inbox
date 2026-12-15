@@ -14,8 +14,8 @@
 //   batching): `{ score }`, `'pending'` or `'unavailable'`; anything else is treated as unavailable.
 //   A pending or unavailable Jev rule does not hold and evaluation goes on past it; the placement
 //   says so ("Jev…", "rule 3 skipped: Jev unavailable").
-// - Pure: the clock comes in as `now`, the source's kind through `kindOf(pluginId)`. Done and snooze
-//   are the host's (it leaves hidden items out before calling).
+// - Pure: the clock comes in as `now`, the source's kind through `kindOf(pluginId)`. Read items and
+//   snooze are the host's (it leaves them out before calling).
 
 const REST = 'rest'
 const KINDS = ['chat', 'mail', 'issues', 'other']
@@ -325,7 +325,7 @@ function byTime(a, b) {
 /**
  * Every item placed: `{ groups: [{ id, name, collapsed, badge, rows: [{ key, item, placement }] }],
  * byKey: Map }`. Groups in the settings' order (Rest last), each group's rows ordered by `byTime`.
- * `items` are feed items with `source` set (the store's); hidden ones (Done, snoozed) are left out by
+ * `items` are feed items with `source` set (the store's); hidden ones (read, snoozed) are left out by
  * the caller.
  */
 function placeAll(settings, items, opts = {}) {

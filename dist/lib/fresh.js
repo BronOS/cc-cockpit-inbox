@@ -7,8 +7,8 @@
 //   one that failed or timed out settles nothing, else its next good snapshot would make every recent
 //   unread item news). Inbox's own first build comes after every snapshot of the start, so a cold start
 //   with fifty items says nothing; a source joining later (enabled, installed) is seeded the same way.
-// - Known keys: every live item at its rev, hidden ones included (a done item whose reply stays hidden
-//   with "comes back" off would otherwise be news when the person brings it back), plus each key seen
+// - Known keys: every live item at its rev, hidden ones included (a snoozed or read item would otherwise be
+//   news when it comes back to the list: a woken snooze, a Mark unread), plus each key seen
 //   in the last 15 minutes. That is enough memory: an item older than 15 minutes is never news, so a
 //   re-sync, a retry or an overflow snapshot that re-adds what Inbox had says nothing.
 // - News: a key first seen while visible, not read (`read === true`), not older than 15 minutes by
@@ -86,7 +86,7 @@ function createFresh(opts = {}) {
 
   /**
    * One build's facts: `sources` `[{ pluginId, pending, loaded }]`, `rows` the visible rows `[{ item, group,
-   * groupName, jevPending, unjudged?, line? }]`, `hidden` the live items not shown (done, snoozed), `descOf(pluginId)`
+   * groupName, jevPending, unjudged?, line? }]`, `hidden` the live items not shown (read, snoozed), `descOf(pluginId)`
    * (`{ label, kind }`), `annotated` (an annotator is there, so a line may come), `placing` (a placement provider is
    * active: wait for `unjudged` to clear instead).
    */
@@ -114,7 +114,7 @@ function createFresh(opts = {}) {
     }
     for (const [key, h] of [...held]) {
       const row = visible.get(key)
-      // Gone, hidden (done, snoozed) or replaced by another rev, read, or old by now: never said.
+      // Gone, hidden (snoozed) or replaced by another rev, read, or old by now: never said.
       if (!row || row.item.read === true || t - row.item.time > staleMs) {
         release(key)
         continue

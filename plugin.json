@@ -1,10 +1,10 @@
 {
   "id": "bronos.inbox",
   "name": "Inbox",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "api": 1,
   "main": "dist/host.js",
-  "description": "One list of what needs you across Chat, Mail and Jira (any plugin that offers an inbox feed, version 2), placed in groups by your own rules (Jev questions included), with done, snooze, undo and search, and Calendar's agenda in a slot. Any plugin that annotates the inbox (inbox-annotate, version 1) can give rows a one-line summary and labels. A placement provider (inbox-placement, version 1: Secretary) can place the rows in its own groups with a summary and a reason, shown to the owner only. It reads the other plugins through their services and has no account of its own. Needs cc-cockpit 0.10.0.",
+  "description": "One list of what needs you across Chat, Mail and Jira (any plugin that offers an inbox feed, version 2), placed in groups by your own rules (Jev questions included); read items move to a Read view, with mark read and unread, snooze, undo and search, and Calendar's agenda in a slot. Any plugin that annotates the inbox (inbox-annotate, version 1) can give rows a one-line summary and labels. A placement provider (inbox-placement, version 1: Secretary) can place the rows in its own groups with a summary and a reason, shown to the owner only. It reads the other plugins through their services and has no account of its own. Needs cc-cockpit 0.10.0.",
   "author": "Oleg Bronzov",
   "license": "MIT",
   "contributes": {
@@ -21,8 +21,8 @@
     "cli": [
       {
         "name": "inbox",
-        "summary": "Inbox: the list by your rules, open, act, mark done, undo, why, snooze; read and edit the rules and groups",
-        "usage": "inbox [list] | open <n|ref> | act <n|ref> <action> | done <n|ref> | undo | why <n|ref> | snooze <n|ref> 1h|afternoon|tomorrow|changes | rules [list|export|import|add|set|rm|move|enable|disable|test] [--global|--project] | groups [list|add|rename|rm|move] | help; ccc inbox help for details",
+        "summary": "Inbox: the list of unread items by your rules, the Read view, open, act, mark read and unread, undo, why, snooze; read and edit the rules and groups",
+        "usage": "inbox [list [--read]] | open <n|ref> | act <n|ref> <action> | read <n|ref> | unread <n|ref> | undo | why <n|ref> | snooze <n|ref> 1h|afternoon|tomorrow|changes | rules [list|export|import|add|set|rm|move|enable|disable|test] [--global|--project] | groups [list|add|rename|rm|move] | help; ccc inbox help for details",
         "stdin": true,
         "stdinDash": true
       }

@@ -7,7 +7,9 @@ description: Use when asked to add, change, remove, reorder, test or explain the
 
 The Inbox panel lists items from its sources (Chat, Mail, Jira and any other `inbox-feed` plugin) in
 groups. Where an item goes is decided by an ordered list of rules: for each item the **first enabled
-rule that holds** puts it in that rule's group; when no rule holds it goes to **Rest**. The rules and
+rule that holds** puts it in that rule's group; when no rule holds it goes to **Rest**. Read items
+(the source says `read: true`) are never placed: they are out of the groups before any rule runs and
+listed in the panel's **Read** view (`ccc inbox list --read`); Mark unread brings one back to the rules. The rules and
 groups are edited with the commands below; every change is checked the same way as a Save on the
 Inbox settings page and applies at once.
 
@@ -70,8 +72,8 @@ Every command takes `--global` or `--project`. Numbers are the positions `ccc in
   `echo '{"group":"now","when":[...]}' | ccc inbox rules add -`. `rules import -` reads stdin:
   `ccc inbox rules export > /tmp/inbox.json`, edit, then `ccc inbox rules import - < /tmp/inbox.json`.
   stdin is read only for a `-` argument, so the other commands never wait on it.
-- `rules add` without `--at` puts the rule after the leading rules that go to Rest (filters such as
-  the default `read is true → Rest`) and before the first rule that goes to any other group; at the
+- `rules add` without `--at` puts the rule after the leading rules that go to Rest (filters the person
+  wrote, such as a sender sent to Rest) and before the first rule that goes to any other group; at the
   end when every rule goes to Rest. Use `--at` when the rule belongs elsewhere.
 - `groups add` puts the group just before Rest unless `--at` says otherwise; Rest is always last.
 - On any problem nothing is stored and the error names the place, as a JSON path into the whole set
@@ -89,7 +91,7 @@ Every command takes `--global` or `--project`. Numbers are the positions `ccc in
     { "id": "rest", "name": "Rest", "collapsed": true, "badge": false }
   ],
   "rules": [
-    { "id": "read", "enabled": true, "group": "rest", "when": [{ "field": "read", "op": "is", "value": true }] },
+    { "id": "quiet", "enabled": true, "group": "rest", "when": [{ "field": "from.address", "op": "endsWith", "value": "@noreply.example.com" }] },
     { "id": "r1", "name": "Lead", "enabled": true, "group": "now", "when": [{ "field": "from.address", "op": "is", "value": "lead@example.com" }] }
   ],
   "agenda": "top"
@@ -97,8 +99,8 @@ Every command takes `--global` or `--project`. Numbers are the positions `ccc in
 ```
 
 - `version`: 2. `agenda`: `top`, `bottom` or `off` (where the Calendar agenda sits in the panel).
-- `closeOnAction` (optional, `true` or `false`; absent is `true`): "Close the item after Mark read or
-  Done", whether those buttons in an item's overlay close it. Keep what `export` gave you; change it only
+- `closeOnAction` (optional, `true` or `false`; absent is `true`): "Close the item after Mark read",
+  whether that button in an item's overlay closes it. Keep what `export` gave you; change it only
   when the person asks (the settings page has the switch).
 - **Groups**: at most 20 groups, Rest included. `id`: a letter or digit, then letters, digits, `_` or `-`, at
   most 40 characters, unique. `name`: 1 to 40 characters. `collapsed`: starts closed. `badge`: its
@@ -126,7 +128,7 @@ the field's kind and holds when the item's value is one of them.
 | `from.address` | `is`, `contains`, `endsWith`, `in` | text (`endsWith` `@example.com` for a domain) |
 | `to` | `is`, `in` | `direct`, `group`, `cc` or `none` (how the item reached the person) |
 | `mentionsMe` | `is` | true or false |
-| `read` | `is` | true, false or null (null: the source has no read state) |
+| `read` | `is` | true, false or null (null: the source has no read state); `true` is refused: read items are in the Read view, never in a group |
 | `place.kind` | `is`, `contains`, `in` | text: `channel`, `folder` or `project` |
 | `place.name` | `is`, `contains`, `in` | text (the channel, folder or project name) |
 | `place.status` | `is`, `contains`, `in` | text (for example a Jira status) |

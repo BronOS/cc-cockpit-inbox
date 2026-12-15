@@ -56,7 +56,7 @@ test('delete a group: its rules move to Rest; Rest cannot be deleted', () => {
   assert.equal(L.rulesIn(d, 'now'), 2)
   const next = L.deleteGroup(d, 'now')
   assert.deepEqual(next.groups.map((g) => g.id), ['chat', 'mail', 'jira', 'rest'])
-  assert.deepEqual(next.rules.filter((r) => r.group === REST).map((r) => r.id), ['read', 'chat-mention', 'chat-direct'])
+  assert.deepEqual(next.rules.filter((r) => r.group === REST).map((r) => r.id), ['chat-mention', 'chat-direct'])
   assert.equal(L.deleteGroup(d, 'rest'), d)
   assert.equal(L.deleteGroup(d, 'nope'), d)
   assert.equal(S.checkSettings(next).ok, true)
@@ -69,14 +69,14 @@ test('rules: add at the top, move, duplicate below with a new id, delete, enable
   assert.equal(id, 'r1')
   assert.deepEqual(d.rules[0], { id: 'r1', enabled: true, group: 'now', when: [{ field: 'sourceKind', op: 'is', value: 'chat' }] })
   d = L.moveRule(d, 'r1', 1)
-  assert.deepEqual(d.rules.slice(0, 2).map((r) => r.id), ['read', 'r1'])
-  assert.equal(L.moveRule(d, 'read', -1), d)
+  assert.deepEqual(d.rules.slice(0, 2).map((r) => r.id), ['chat-mention', 'r1'])
+  assert.equal(L.moveRule(d, 'chat-mention', -1), d)
   const dup = L.duplicateRule(d, 'r1')
   assert.equal(dup.id, 'r2')
   assert.deepEqual(dup.draft.rules.slice(1, 3).map((r) => r.id), ['r1', 'r2'])
   assert.deepEqual({ ...dup.draft.rules[2], id: 'r1' }, dup.draft.rules[1])
   d = L.deleteRule(dup.draft, 'r1')
-  assert.deepEqual(d.rules.slice(0, 2).map((r) => r.id), ['read', 'r2'])
+  assert.deepEqual(d.rules.slice(0, 2).map((r) => r.id), ['chat-mention', 'r2'])
   d = L.setRule(d, 'r2', { enabled: false, group: 'mail', name: 'Boss' })
   assert.deepEqual(d.rules[1], { id: 'r2', name: 'Boss', enabled: false, group: 'mail', when: [{ field: 'sourceKind', op: 'is', value: 'chat' }] })
   assert.equal(L.setRule(d, 'r2', { group: 'gone' }).rules[1].group, 'mail', 'only a group that exists')
@@ -154,7 +154,7 @@ test('inputs: values to text and back per kind, the threshold, the controls the 
 
 test('what the page says: summaries, notes, test results, source rows, dirty', () => {
   const d = S.defaults()
-  assert.equal(L.ruleSummary(d.rules[1], d), 'sourceKind is chat and mentionsMe is true → Now')
+  assert.equal(L.ruleSummary(d.rules[0], d), 'sourceKind is chat and mentionsMe is true → Now')
   const jevRule = { id: 'j', enabled: true, group: 'now', when: [{ field: 'sourceKind', op: 'in', value: ['mail', 'chat'] }], jev: { question: 'Urgent?', min: 0.8 } }
   assert.equal(L.ruleSummary(jevRule, d), 'sourceKind is one of mail, chat and Jev: “Urgent?” at least 0.8 → Now')
   assert.equal(L.ruleNote(jevRule, false), 'inactive: no Jev provider is enabled')
@@ -180,7 +180,8 @@ test('what the page says: summaries, notes, test results, source rows, dirty', (
   assert.equal(d.closeOnAction, true, 'the input draft is not changed')
   assert.equal(L.isDirty(off, d), true)
   assert.equal(L.isDirty(L.setCloseOnAction(off, true), d), false)
-  assert.equal(L.CLOSE_TEXT.label, 'Close the item after Mark read or Done')
+  assert.equal(L.CLOSE_TEXT.label, 'Close the item after Mark read')
+  assert.doesNotMatch(L.CLOSE_TEXT.help, /Done/)
 })
 
 // ---- lib/settings.js: the strict check of a save ----
@@ -218,20 +219,22 @@ test('checkSettings: a refusal names what does not fit and where, by position an
     [{ ...d, groups: [d.groups[0], d.groups[0], ...d.groups.slice(1)] }, 'group 2: the id "now" is used twice', 'groups[1].id'],
     [{ ...d, groups: [{ id: '__proto__', name: 'X' }, ...d.groups] }, 'group 1 has a bad id', 'groups[0].id'],
     [{ ...d, groups: Array.from({ length: 21 }, (_, i) => ({ id: `g${i}`, name: 'G' })) }, 'at most 20 groups, Rest included', 'groups'],
-    [withRule({ group: 'gone' }), 'rule 7 goes to a group that is not there ("gone")', 'rules[6].group'],
-    [withRule({}), 'rule 7 needs a condition or a Jev question', 'rules[6]'],
-    [withRule({ when: [] }), 'rule 7 needs a condition or a Jev question', 'rules[6]'],
-    [withRule({ when: [{ field: 'size', op: 'is', value: 1 }] }), 'rule 7, condition 1: has no known field ("size")', 'rules[6].when[0].field'],
-    [withRule({ when: [{ field: 'labels', op: 'is', value: 'x' }] }), 'rule 7, condition 1: labels takes has, hasNot, hasPrefix, not "is"', 'rules[6].when[0].op'],
-    [withRule({ when: [{ field: 'read', op: 'is', value: true }, { field: 'time', op: 'newerThan', value: 4.5 }] }), 'rule 7, condition 2: time newerThan needs a whole number of minutes from 1 to 525600', 'rules[6].when[1].value'],
-    [withRule({ when: [{ field: 'title', op: 'contains', value: '' }] }), 'rule 7, condition 1: title contains needs text of 1 to 200 characters', 'rules[6].when[0].value'],
-    [withRule({ when: [{ field: 'to', op: 'in', value: [] }] }), 'rule 7, condition 1: to in needs a list of 1 to 50 values, each one of direct, group, cc, none', 'rules[6].when[0].value'],
-    [withRule({ jev: { question: '', min: 0.5 } }), 'rule 7: the Jev question needs 1 to 300 characters', 'rules[6].jev.question'],
-    [withRule({ jev: { question: 'Urgent?', min: '0.5' } }), 'rule 7: the Jev threshold must be a number from 0 to 1', 'rules[6].jev.min'],
-    [withRule({ jev: { question: 'Urgent?', min: 1.5 } }), 'rule 7: the Jev threshold must be a number from 0 to 1', 'rules[6].jev.min'],
-    [withRule({ name: 'x'.repeat(61), when: [{ field: 'read', op: 'is', value: false }] }), 'rule 7: the name must be 1 to 60 characters on one line', 'rules[6].name'],
-    [withRule({ enabled: 'yes', when: [{ field: 'read', op: 'is', value: false }] }), 'rule 7: enabled must be true or false', 'rules[6].enabled'],
-    [{ ...d, rules: [...d.rules, { ...d.rules[0] }] }, 'rule 7: the id "read" is used twice', 'rules[6].id'],
+    [withRule({ group: 'gone' }), 'rule 6 goes to a group that is not there ("gone")', 'rules[5].group'],
+    [withRule({}), 'rule 6 needs a condition or a Jev question', 'rules[5]'],
+    [withRule({ when: [] }), 'rule 6 needs a condition or a Jev question', 'rules[5]'],
+    [withRule({ when: [{ field: 'size', op: 'is', value: 1 }] }), 'rule 6, condition 1: has no known field ("size")', 'rules[5].when[0].field'],
+    [withRule({ when: [{ field: 'labels', op: 'is', value: 'x' }] }), 'rule 6, condition 1: labels takes has, hasNot, hasPrefix, not "is"', 'rules[5].when[0].op'],
+    [withRule({ when: [{ field: 'read', op: 'is', value: false }, { field: 'time', op: 'newerThan', value: 4.5 }] }), 'rule 6, condition 2: time newerThan needs a whole number of minutes from 1 to 525600', 'rules[5].when[1].value'],
+    [withRule({ when: [{ field: 'title', op: 'contains', value: '' }] }), 'rule 6, condition 1: title contains needs text of 1 to 200 characters', 'rules[5].when[0].value'],
+    [withRule({ when: [{ field: 'to', op: 'in', value: [] }] }), 'rule 6, condition 1: to in needs a list of 1 to 50 values, each one of direct, group, cc, none', 'rules[5].when[0].value'],
+    [withRule({ jev: { question: '', min: 0.5 } }), 'rule 6: the Jev question needs 1 to 300 characters', 'rules[5].jev.question'],
+    [withRule({ jev: { question: 'Urgent?', min: '0.5' } }), 'rule 6: the Jev threshold must be a number from 0 to 1', 'rules[5].jev.min'],
+    [withRule({ jev: { question: 'Urgent?', min: 1.5 } }), 'rule 6: the Jev threshold must be a number from 0 to 1', 'rules[5].jev.min'],
+    [withRule({ name: 'x'.repeat(61), when: [{ field: 'read', op: 'is', value: false }] }), 'rule 6: the name must be 1 to 60 characters on one line', 'rules[5].name'],
+    [withRule({ enabled: 'yes', when: [{ field: 'read', op: 'is', value: false }] }), 'rule 6: enabled must be true or false', 'rules[5].enabled'],
+    [{ ...d, rules: [...d.rules, { ...d.rules[0] }] }, 'rule 6: the id "chat-mention" is used twice', 'rules[5].id'],
+    // 0.7.0: read items are out of the list before any rule runs.
+    [withRule({ when: [{ field: 'read', op: 'is', value: true }] }), 'rule 6, condition 1: read is true can never hold: read items are in the Read view, not in any group', 'rules[5].when[0].value'],
   ]
   for (const [raw, reason, path] of cases) assert.deepEqual(S.checkSettings(raw), { ok: false, reason, path }, reason)
 })
@@ -354,7 +357,7 @@ test('host: Test places the draft over the visible items, with five examples, a 
   const { ctx, inbox } = setup({ feeds: { 'p.mail': mail } })
   await inbox.first
   await settle()
-  await inbox.act({ type: 'done', key: `p.mail\u0000m6` })
+  await inbox.act({ type: 'snooze', key: `p.mail\u0000m6`, choice: '1h' })
   const page = ctx.openSettingsPage()
   let draft = L.addRule(S.defaults(), TABLE).draft
   draft = L.setCondition(draft, 'r1', 0, { value: 'mail' }, TABLE)
@@ -365,9 +368,9 @@ test('host: Test places the draft over the visible items, with five examples, a 
   assert.equal(m.ruleId, 'r1')
   assert.equal(m.result.ok, true)
   assert.equal(m.result.rule, 2)
-  assert.equal(m.result.total, 7, 'the Done item left out')
-  assert.equal(m.result.holds, 7)
-  assert.equal(m.result.placed, 6, 'the read one goes to Rest by rule 1')
+  assert.equal(m.result.total, 6, 'the snoozed and the read item left out')
+  assert.equal(m.result.holds, 6)
+  assert.equal(m.result.placed, 6, 'the read one is not tried at all: it is in the Read view')
   assert.equal(m.result.pending, 0)
   assert.deepEqual(m.result.examples.map((x) => x.title), ['<b>Mail 0</b>', '<b>Mail 1</b>', '<b>Mail 2</b>', '<b>Mail 3</b>', '<b>Mail 4</b>'])
   assert.deepEqual(m.result.examples[0], { title: '<b>Mail 0</b>', label: 'Mail', badge: 'MAIL', color: 'red', reason: 'rule 2: sourceKind is mail' })

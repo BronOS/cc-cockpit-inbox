@@ -1,6 +1,6 @@
 'use strict'
 // Inbox v2's settings (design-v2 "Rules" › "Format"): groups, rules, where the agenda goes and whether
-// an item's overlay closes after Mark read or Done (`closeOnAction`, below). The
+// an item's overlay closes after Mark read (`closeOnAction`, below). The
 // global set lives in ctx.appStorage under one key, not in a manifest settings schema (the rules
 // editor is an html settings page); a project may override it whole in its ctx.storage (below,
 // "a project's own set"). Read through
@@ -15,11 +15,15 @@
 //   bad id, a duplicate id, a rule with any bad condition (dropping only the condition would widen
 //   the rule), a rule with neither conditions nor a Jev question. A rule pointing at a group that is
 //   not there goes to Rest (the settings page moves a deleted group's rules there too).
+// - A rule with a `read is true` condition is dropped (0.7.0): read items leave the list before any rule
+//   runs and sit in the Read view, so it could never hold. Older sets had one as their default rule 1;
+//   dropping it on read means the page and `ccc inbox rules` never show a rule that cannot fire, and a
+//   save of what was read passes `checkSettings`, which refuses a new one with the reason.
 // - Rest (`rest`) is built in: always there, always last; it can be renamed and its collapsed and
 //   badge flags set like any group.
 //
-// - `closeOnAction` (on by default): Mark read and Done in an item's overlay close it. Inbox's own
-//   "Done (Inbox)" reads it here; the sources' buttons run in their own hosts, so Inbox hands it to the
+// - `closeOnAction` (on by default): Mark read in an item's overlay closes it. The sources' buttons
+//   run in their own hosts, so Inbox hands it to the
 //   source with the open (`act(id, 'open', { closeOnAction })`, design-v2 "The feed contract") and the
 //   source carries it in the overlay's type data. Only `false` is off: a set stored before the field
 //   existed (or an import without it) reads as on.
@@ -56,8 +60,8 @@ const cond = (field, op, value) => ({ field, op, value })
  * The defaults (also the reset). The person's workflow (feedback "Problem", decision 2): Chat first, then
  * Mail, then Jira, each source in its group, newest first. Above them a Now group takes what asks for
  * the person in Chat (an @mention, a direct message): the lane that needs an answer at once. Read
- * items go to Rest first, else the read history (Chat's and Mail's recent days, seen Jira issues)
- * would fill the source groups (decided question 3). The rules use the facts the sources emit (Chat:
+ * items need no rule: they are out of the list before the rules run (the Read view, 0.7.0; until then
+ * rule 1 was `read is true` → Rest, decided question 3). The rules use the facts the sources emit (Chat:
  * `to: direct` for a DM, `mentionsMe` for an @mention). Jira's mentions and Gmail's `to: direct`
  * stay in their source groups: in Jira every assigned issue is `to: direct` and in Gmail most mail
  * is, so a source-wide "direct → Now" would empty the Mail and Jira groups into Now and lose the
@@ -74,7 +78,6 @@ function defaults() {
       { id: REST, name: 'Rest', collapsed: true, badge: false },
     ],
     rules: [
-      { id: 'read', enabled: true, group: REST, when: [cond('read', 'is', true)] },
       { id: 'chat-mention', enabled: true, group: 'now', when: [cond('sourceKind', 'is', 'chat'), cond('mentionsMe', 'is', true)] },
       { id: 'chat-direct', enabled: true, group: 'now', when: [cond('sourceKind', 'is', 'chat'), cond('to', 'is', 'direct')] },
       { id: 'chat', enabled: true, group: 'chat', when: [cond('sourceKind', 'is', 'chat')] },
@@ -85,6 +88,9 @@ function defaults() {
     closeOnAction: true,
   }
 }
+
+/** `read is true`: a condition that can never hold since 0.7.0 (read items are out before the rules run). */
+const readIsTrue = (c) => c.field === 'read' && c.value === true
 
 function groupOf(raw) {
   const id = own(raw, 'id')
@@ -129,7 +135,7 @@ function ruleOf(raw, groupIds) {
     const conds = []
     for (const c of when) {
       const clean = conditionOf(c)
-      if (!clean) return null
+      if (!clean || readIsTrue(clean)) return null
       conds.push(clean)
     }
     if (conds.length) rule.when = conds
@@ -208,7 +214,9 @@ function conditionIssue(raw) {
   const spec = FIELDS[field]
   const op = own(raw, 'op')
   if (!spec.ops.includes(op)) return { key: 'op', text: `${field} takes ${spec.ops.join(', ')}, not ${shown(op)}` }
-  if (conditionOf(raw)) return null
+  const clean = conditionOf(raw)
+  if (clean && readIsTrue(clean)) return { key: 'value', text: 'read is true can never hold: read items are in the Read view, not in any group' }
+  if (clean) return null
   if (op === 'in') return { key: 'value', text: `${field} in needs a list of 1 to ${MAX_IN} values, each ${NEEDS[spec.value]}` }
   return { key: 'value', text: `${field} ${op} needs ${NEEDS[spec.value]}` }
 }

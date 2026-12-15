@@ -23,8 +23,8 @@ v2 splits the roles:
   source (`act(id, action)`); the source opens its own overlay, marks read, and so on.
 - **Non-row content goes into slots** (5): the agenda is the Calendar plugin's own page in an `agenda` slot the Inbox
   panel places.
-- **Inbox hides nothing for good** (15): unplaced items sit in a collapsed Rest group, Done items in a Done view, and
-  search covers everything.
+- **Inbox hides nothing for good** (15): unplaced items sit in a collapsed Rest group, read items in the Read view
+  (0.7.0; Done items in a Done view before), and search covers everything.
 
 ## Roles (15)
 
@@ -43,7 +43,7 @@ v2 splits the roles:
 ```
  bronos.chat ──┐  provide inbox-feed 2: describe, snapshot, act + events item / gone / sync
  bronos.gmail ─┤ ── ctx.services.useAll('inbox-feed') ──► bronos.inbox panel
- bronos.jira ──┘                                           rules → groups, Done memory, search
+ bronos.jira ──┘                                           rules → groups, Read view, snooze, search
                                                            │  places slot 'agenda' (top/bottom)
  bronos.calendar ── contributes.slots agenda ──────────────┘  (the app draws Calendar's page there)
  bronos.jev ── provides jev 1 ── services.use('jev') ─────► Inbox (Jev rule conditions only)
@@ -67,9 +67,9 @@ Manifest of Inbox 0.2.0: `services: { uses: { "inbox-feed": 2, "jev": 1 }, colle
 - `act(id, action, opts?)` → `{ ok: true } | { ok: false, message }`: run one of the item's current actions. The source checks
   that `id` is one of its items and `action` is in that item's `actions` (the caller is another plugin). It reflects
   the result with an `item` or `gone` event; Inbox does not change the item itself. `message` at most 300 characters.
-  `opts` (Inbox 0.2.7+, `open` only): `{ closeOnAction: boolean }`, the person's "Close the item after Mark read or
-  Done". The source keeps it in the overlay's type data (`inbox-item { source, id, closeOnAction }`), where its own
-  toolbar buttons read it, since they run in its host, not Inbox's: Mark read and Done return `{ close: true }` unless
+  `opts` (Inbox 0.2.7+, `open` only): `{ closeOnAction: boolean }`, the person's "Close the item after Mark read"
+  ("… or Done" before 0.7.0). The source keeps it in the overlay's type data (`inbox-item { source, id, closeOnAction }`), where its own
+  toolbar buttons read it, since they run in its host, not Inbox's: Mark read (and a source's Done) return `{ close: true }` unless
   it is `false`; Mark unread never closes. Untrusted like the rest: only `false` turns closing off, and a missing
   `opts` (an older Inbox, or an open from the source's own panel) means on, the default. A source that ignores it keeps
   its own behaviour; no version bump (an optional argument).
@@ -271,7 +271,7 @@ applies and only the picked provider's events reach Inbox (`dist/lib/placement.j
 |---|---|---|
 | `describe()` | `{ label: string (1-24), features: string[] }` | v1 features: none |
 | `snapshot()` | `PlacementSync` | from memory, never a model call; asked at start and when the pick changes |
-| `memory({ entries, full })` | `{ ok: true }` | Inbox to provider, Done and snooze: `entries: { source, id, rev, kind: 'done' \| 'snooze' \| 'none', at }[]` (at most 1000 a call; `none` = taken back); `full: true` replaces the provider's set and carries the newest 1000 entries of items in the feeds |
+| `memory({ entries, full })` | `{ ok: true }` | Inbox to provider, its snoozes (`done` stays valid for older Inboxes; 0.7.0 sends `snooze` and `none` only): `entries: { source, id, rev, kind: 'done' \| 'snooze' \| 'none', at }[]` (at most 1000 a call; `none` = taken back); `full: true` replaces the provider's set and carries the newest 1000 entries of items in the feeds |
 | `rowAction(ref, action, data?)` | `{ ok: true } \| { ok: false, message (≤ 300) }` | `ref { source, id, rev }` built by Inbox from its own copy; `action` a row's `rowActions` id (`wrong`, `undo`); `wrong`'s `data { group, actions: string[], note (≤ 500), improve: boolean }` |
 
 **Provider events** (`ctx.services.emit('inbox-placement', …)`):
@@ -310,11 +310,15 @@ interface Placement {
 
 1. **Active** = the app has `ctx.views` and `ctx.services.provider`, `provider('inbox-placement')` names a plugin,
    and its last full set had at least one group. `provider()` is read at every build and in the minute tick (a use
-   handle has no provider-change event; a read that throws is none). Not active: exactly 0.5.0 for an owner view
-   (`test/golden.test.js` compares the owner's posted bytes with a run recorded on 0.5.0); on an app with `ctx.views`
+   handle has no provider-change event; a read that throws is none). Not active: exactly the baseline for an owner view
+   (`test/golden.test.js` compares the owner's posted bytes with a run recorded on 0.7.0, which is 0.5.0's but for
+   the Read view); on an app with `ctx.views`
    the posts still go per view and a guest's state is rule 7's. A pick change drops everything held and asks `snapshot()`;
    an old provider's late answer is dropped.
-2. Active: Not judged yet (reserved id `_unjudged`, never collapsed, counted in the badge, left out of the page while it
+2. Read items (`read: true`) are out before any placement, active or not, owner or guest: before the provider's verdict
+   and before Inbox's rules; they are in the Read view. A read change keeps the `rev`, so a verdict held at that rev
+   would otherwise keep a read row in its group; on Mark unread the held verdict places it again (no new model call).
+   Active: Not judged yet (reserved id `_unjudged`, never collapsed, counted in the badge, left out of the page while it
    has no row, as 0.5.0's page drops every empty group) first, then the provider's
    groups, then Inbox's Rest unless the provider named `rest`. A judged or stale placement at the item's current rev
    naming a group of the latest set places the row. Any other row (pending, none, an old rev, an unknown group) is
@@ -326,17 +330,17 @@ interface Placement {
 3. Within a provider group: score descending, unscored after, then time. A score-only change re-sorts.
 4. The active provider's own annotations (if it also annotates) are not read, line or labels; another annotator's
    labels count, and its line shows only on a row with no summary.
-5. Done, snooze and undo stay Inbox's. Search also covers `summary` and `why`, in the owner's state only. After the
-   provider's first full set (its first snapshot, or a `sync`) and after every `sync` since (a provider sends one at
-   its start, so a reload gets it again) Inbox sends its memory (`full`), after that the changes: Done, snooze, undo, Back to
-   Inbox, a done item back on a new rev (`none` at that rev). A failed call is logged at most once a minute and holds
+5. Snooze and undo stay Inbox's (Done is gone, 0.7.0). Search also covers `summary` and `why`, in the owner's state
+   only. After the provider's first full set (its first snapshot, or a `sync`) and after every `sync` since (a provider
+   sends one at its start, so a reload gets it again) Inbox sends its memory (`full`), after that the changes: snooze,
+   undo, a snoozed item back on a new rev (`none` at that rev). Read state is the source's fact, not memory: never pushed. A failed call is logged at most once a minute and holds
    the changes for a minute; the next push carries them. Never a loop.
 6. Validation as for annotations: caps cut, a bad key, rev or state refused whole, unknown fields dropped, bidi and
    zero-width characters stripped, refusals counted (the settings page's Placement line); a malformed `sync` or
    `snapshot()` keeps the held set; a valid one with no groups turns placement off.
 7. **Guests, fail closed**: on an app with `ctx.views`, active or not, Inbox posts per view known to `ctx.views` (never
-   a broadcast; a view it does not know gets nothing): an owner view the full state (0.5.0's while not active), a read
-   or write guest's Inbox's own state, built by the 0.5.0 code over Inbox's groups and rules, with cached Jev answers
+   a broadcast; a view it does not know gets nothing): an owner view the full state (the baseline's while not active),
+   a read or write guest's Inbox's own state (its Read view too), built by the baseline code over Inbox's groups and rules, with cached Jev answers
    only. No provider group, placement, summary, `why`, note, row action or status reaches a guest, and no
    annotator's line, labels or annotators list either: a guest's rows are the sources' own items, placed by the rules
    over them (an annotator's label moves only the owner's row), and a guest's search runs over them. Annotators write
@@ -365,22 +369,21 @@ interface Placement {
    row still unjudged then goes out in `_unjudged`. A `stale` placement (the old rev's verdict kept in place) is not
    judged here: its row waits too, and if it goes out unjudged its line is the annotator's, never the old summary.
 
-## Inbox's own memory: Done (7)
+## Read items and the Read view (7; Done until 0.6)
 
-- **Done** (✓, `e`, the row action and the overlay button "Done (Inbox)") hides an item until an `item` event brings a
-  **different `rev`**; the item then returns marked "back: new activity". A read change or a label change alone does
-  not bring it back. Done never calls the source: marking read is the source's action, offered next to it.
-- Stored per item in `ctx.appStorage` under the v1 key form `st:<pluginId>:<id>` (hashed when too long):
-  `{ kind: 'done', rev, at, title, pluginId, id }`. App-wide, so one Done reaches every window on its next read.
-  Dropped 14 days after the item was last seen in any feed.
-- **Undo** (`u`, a 6 s toast) takes back the last Done.
-- **Done view**: a chip lists Done items newest first (title from the live item, else the stored title), each with
-  "Back to Inbox" (deletes the entry).
-- **Snooze** (v1) stays as Inbox memory too, unchanged except that a woken snooze is placed by the rules like any
-  item, marked "back" (there is no score to lift it). See Open questions.
-
-`gone` removes the item from Inbox's set; a Done entry for it stays until pruned, so an item that comes back in scope
-with the same `rev` stays done.
+- **All is unread only.** An item whose source says `read: true` is taken out before placement (the provider's
+  verdict and the rules), for every view; `read: false` and `read: null` (no read state) stay. Read state is a fact
+  from the source, no model needed, and a read change keeps the `rev`.
+- **Read view** (the Read chip): every live read item, newest first, with the source badge and the source's row
+  actions (Mark unread). Capped like a group (`count` and "N older not shown"). Snooze hides from All only, not from
+  here. Guests get it from Inbox's own data (no provider field, no annotator's text).
+- **Mark read / Mark unread** are the source's actions (`act`), from the row button, `e` / `u`, or `ccc inbox read` /
+  `unread`. After a Mark read from Inbox: the toast "Read: <title>" for 6 s; its Undo runs the source's `markUnread`.
+- **Snooze** (v1) stays Inbox memory, stored per item in `ctx.appStorage` under `st:<pluginId>:<id>` (hashed when
+  too long), app-wide, dropped 14 days after the item was last seen in any feed. A woken snooze is placed by the
+  rules like any item, marked "back". **Undo** (`u` while the toast shows, else Mark unread on the focused row) takes
+  back the last Mark read or snooze.
+- No overlay button of Inbox's own: an item's overlay has its source's buttons (Mark read among them).
 
 ## Rules (8)
 
@@ -395,7 +398,7 @@ interface InboxSettings {
   groups: Group[]                // display order, at most 20; the built-in group `rest` is always last
   rules: Rule[]                  // evaluation order, at most 200
   agenda: 'top' | 'bottom' | 'off'
-  closeOnAction?: boolean        // item overlay: Mark read and Done close it; absent = true (0.2.7)
+  closeOnAction?: boolean        // item overlay: Mark read closes it; absent = true (0.2.7)
 }
 interface Group { id: string; name: string; collapsed?: boolean; badge?: boolean }   // name 1-40
 type Rule = {
@@ -438,14 +441,14 @@ project's rules" in its header only for a project's own set).
 - Both are read at start, every minute (`tick`), when the panel says `hello` or `visible`, and when the settings page
   opens; a save on either page applies in this window at once. A change that alters the effective set places every
   item again (as a rules edit always did); switching to an override with the same content places nothing again.
-- Stay app-wide, whatever set placed an item: Done and snooze (lib/state.js), the Jev answer cache (`jv:` keys; an answer
+- Stay app-wide, whatever set placed an item: snooze (lib/state.js), the Jev answer cache (`jv:` keys; an answer
   belongs to a question and an item, not to a set) and the panel's remembered group open states (`ui:groupsOpen`, keyed
   by group id, so a project's groups share the entry of a global group with the same id). A window keeps the stored
   states of groups its own set lacks (another project's), at most 200 ids, the longest-untouched dropped first.
 
 ### Evaluation
 
-For each item not hidden by Done or snooze, rules run in order, enabled ones only; the first that holds places the item
+For each item that is not read (`read: true` goes to the Read view, before any rule) and not snoozed, rules run in order, enabled ones only; the first that holds places the item
 in its group. None holds: the item goes to **Rest** with reason "no rule". Within a group: newest `time` first, then
 source and id as a stable tie-break. Rules re-run for one item on its `item` event and on its Jev answer, and for all
 items when the rules change.
@@ -455,7 +458,7 @@ characters), asked through `ctx.services.use('jev')` `grid(...)`:
 
 - Cached per question and item version: key `jv:<hash(question)>:<hash(pluginId, id)>` in `ctx.appStorage`, value
   `{ rev, score, at }`. A new `rev` asks again (new content); a read or label change does not. Changing the threshold
-  needs no new answer; editing the question text does. Pruned like Done entries.
+  needs no new answer; editing the question text does. Pruned like snooze entries.
 - Only items that reach the rule are asked (an earlier rule placed the others). Pending questions are batched: one
   `grid` call per question every 2 s at most, 100 items per call.
 - **While an answer is pending**, evaluation goes on past the rule as if it did not hold, and the row shows "Jev…"; when
@@ -476,7 +479,11 @@ Default settings (also the reset):
 
 | Groups (order) | Rules (order) |
 |---|---|
-| Now, Chat, Mail, Jira, Rest (collapsed) | 1. `read is true` → Rest · 2. `sourceKind is chat` and `mentionsMe is true` → Now · 3. `sourceKind is chat` and `to is direct` → Now · 4. `sourceKind is chat` → Chat · 5. `sourceKind is mail` → Mail · 6. `sourceKind is issues` → Jira |
+| Now, Chat, Mail, Jira, Rest (collapsed) | 1. `sourceKind is chat` and `mentionsMe is true` → Now · 2. `sourceKind is chat` and `to is direct` → Now · 3. `sourceKind is chat` → Chat · 4. `sourceKind is mail` → Mail · 5. `sourceKind is issues` → Jira |
+
+No `read is true` rule (0.7.0): read items never reach the rules. `checkSettings` refuses a condition `read is true`
+("read items are in the Read view"), and a stored rule with one is dropped when the set is read (0.6's default rule
+1 among them). `read is false` and `read is null` stay valid.
 
 That is decision 2's default "by source (Chat, Email, Jira)", plus a Now group for what asks for the person in Chat (an
 @mention, a direct message), so Chat itself holds the channel traffic. Jira and Gmail have no such rule: in Jira every
@@ -498,8 +505,8 @@ lead@example.com` (the rule's name instead when it has one), `no rule`. The numb
   slot, and Inbox draws nothing in its place. Inbox does not read the calendar.
 - **Toolbar**: search (`/`; case-insensitive substring over title, preview, from, place, labels (annotators' current
   labels included) and an annotator's current line of every item,
-  Rest and Done included; results grouped as usual, Done ones marked), chips All / one per source (a view filter) /
-  Done.
+  Rest and read ones included; unread hits grouped as usual, read hits in a Read section, snoozed ones marked),
+  chips All (unread) / one per source (a view filter) / Read.
 - **Source lines**: a source whose last `sync` was not ok shows one `.cc-error-line` above the groups ("Mail: signed
   out, showing items from 12:58"), with refused and over-cap counts when there are any.
 - **Groups**: `details.cc-group` with name and count; Rest collapsed by default; a group's open state is remembered.
@@ -509,9 +516,10 @@ lead@example.com` (the rule's name instead when it has one), `no rule`. The numb
   by <label> (<plugin id>)"; under it the source's preview (a chat row: its message) as one dim line prefixed "↳ "
   (`.orig`). Order: title, meta, summary, original, labels (a chat row: head, summary, original, meta, labels). A row
   with no current line is drawn as before, with no ✦; there is no row-wide hover with the raw preview. The state carries `annotators: [{ pluginId, label }]` once; a row carries `line` and `lineBy`.
-  Over the post budget the raw previews go first and the lines stay; actions on hover and focus: the source's actions except `open`, then Done. Click or
+  Over the post budget the raw previews go first and the lines stay; actions on hover and focus: the source's actions except `open`, then Snooze. Click or
   Enter runs `act(id, 'open')`.
-- **Keys**: `j`/`k` move, Enter opens, `e` Done, `u` undo, `/` search, Esc leaves search.
+- **Keys**: `j`/`k` move, Enter opens, `e` Mark read (the row's source action, as its button; nothing when the item has
+  none), `u` Undo while the toast is live, else Mark unread on the focused row, `/` search, Esc leaves search.
 
 ## The item in an overlay
 
@@ -521,9 +529,8 @@ source is the overlay's opener. It is tagged `inbox-item { source: <its plugin i
 
 - the **source** registers `ctx.overlay.buttons('inbox-item', ...)` and returns its item's current actions (not
   `open`) when `data.source` is its own id and `data.id` is one of its items; `run` calls the same code as `act`;
-- **Inbox** registers "Done (Inbox)" for every `inbox-item` it holds (its memory; `run` returns `{ close: true }` when
-  the set in force has `closeOnAction` on, read at click time, never from the overlay's data);
-- the source's Mark read and Done close the overlay unless its data says `closeOnAction: false` (Inbox passed the
+- **Inbox** registers no button (its "Done (Inbox)" went with Done, 0.7.0);
+- the source's Mark read (and its own Done) close the overlay unless its data says `closeOnAction: false` (Inbox passed the
   setting with the open, see `act`); Mark unread never closes (a "look again later" action);
 - core's **Discuss with Claude** (the source's `onDiscuss` supplies the item text).
 
@@ -541,7 +548,7 @@ inside the app's central Settings, with the component stylesheet:
 - **Annotators** (only when there is one): read-only list: label, plugin id, annotations held, refusals, a failed
   snapshot; the note names no plugin (Inbox does not know what annotates).
 - **Agenda**: top, bottom, off.
-- **Item overlay**: "Close the item after Mark read or Done" (on by default), part of the set like the agenda.
+- **Item overlay**: "Close the item after Mark read" (on by default), part of the set like the agenda.
 
 Opened under Settings > Plugins (scope `app`) the page edits the global set. Opened under This Project (scope
 `project`) it starts with a **Use the global rules** switch (a checkbox with `role="switch"`: the component stylesheet
@@ -555,8 +562,10 @@ project save while the project uses the global rules. The panel draws no setting
 ## CLI
 
 `ccc inbox [list]` (groups with numbered rows and reasons; a row with an annotator's current line gets a `line: …
-(by <plugin id>)` line under it), `open <n|ref>`, `act <n|ref> <action>`, `done <n|ref>`,
-`undo`, `why <n|ref>`, `help`. A ref is `<pluginId>:<id>`. `snooze` stays as in v1.
+(by <plugin id>)` line under it; unread items only), `list --read` (the Read view, numbered on its own), `open <n|ref>`,
+`act <n|ref> <action>`, `read <n|ref>` and `unread <n|ref>` (the source's Mark read / Mark unread; `unread`'s numbers
+are `list --read`'s, a ref finds either list), `undo` (the last read or snooze), `why <n|ref>` (on a read item: in
+the Read view, not placed), `help`. A ref is `<pluginId>:<id>`. `snooze` stays as in v1 (refused on a read item).
 
 ### Rules and groups (`ccc inbox rules`, `ccc inbox groups`)
 
@@ -573,7 +582,7 @@ read and edit the same sets with the same check and the same save:
   (default just before Rest), `rename <id|n> <name>`, `rm <id|n>` (its rules go to Rest), `move <id|n> <to>`. Rest
   cannot be removed or moved. A `-` reads the JSON from stdin (the manifest declares `stdin: true`).
 - `rules add` without `--at`: after the leading rules that go to Rest, before the first rule that goes to another
-  group (at the end when all go to Rest). The leading Rest rules are filters (`read is true`, decided question 3) that
+  group (at the end when all go to Rest). The leading Rest rules are filters (such as a newsletter sender) that
   should keep winning; after them the list runs from specific to general and a new rule is nearly always more specific
   than the per-source catch-alls, which at the end would take its items first.
 - `rules test <json|-|n> [--at <n>]`: the page's Test (`testRule`) over the items of this window: a new rule put where
@@ -598,13 +607,22 @@ read and edit the same sets with the same check and the same save:
 
 ## Migration
 
+### Inbox 0.6 → 0.7.0
+
+- Done is gone: the ✓ action and button, the overlay's "Done (Inbox)", the Done view, Back to Inbox and `ccc inbox
+  done`. Stored Done entries (`st:` keys, `kind: 'done'`) are ignored, never deleted (a delete could erase another window's snooze), so an item marked Done that
+  is still unread comes back once, unread; a read one is in the Read view. Snooze entries carry over.
+- Stored rules with a `read is true` condition (0.6's default rule 1 among them) are dropped when a set is read.
+- The memory push sends `snooze` and `none` only; `done` stays valid in the contract for older Inboxes.
+- `test/fixtures/golden-0.7.0.json` replaces `golden-0.5.0.json` (the scenario marks read where it marked Done).
+
 ### Inbox 0.1.0 → 0.2.0
 
 - Settings: v1 sources, weights, levels, boosts and counts have no meaning in v2 and are dropped; the defaults above
   apply. The calendar position carries over (`top`, `bottom`, `off`; "in the list" and "beside" become `top`).
-- Done and snooze entries (`st:` keys) carry over: same keys and `rev` semantics. v1's "Done also marks read" setting
-  is gone (Done never touches the source).
-- The Read chip and `recent` go: read items are in the feed (`read: true`), placed by rule 1 into Rest by default.
+- Done and snooze entries (`st:` keys) carried over: same keys and `rev` semantics. v1's "Done also marks read" setting
+  went (Done never touched the source).
+- v1's Read chip and `recent` went: read items were in the feed (`read: true`), placed by rule 1 into Rest (until 0.7.0).
 - Dedupe of a mail whose `jiraKey` matches a listed issue goes: it was a hidden manipulation; a `jira:KEY` label lets a
   rule do it visibly.
 
@@ -666,7 +684,9 @@ warning above makes that visible. Only Inbox consumes `inbox-feed`, so nobody el
 Inbox (`node:test`): contract validation (each cap, unknown fields, duplicates, wrong types, refused counts); event
 application (item, gone, sync, buffering during `snapshot`, a provider leaving); rules (each op, first match, disabled
 rules, Rest, the stable order: the same input gives the same list); Jev (cache key with `rev`, pending then one move,
-unavailable then retry, no request from "Test"); Done (`rev` change brings it back, a read change does not; prune);
+unavailable then retry, no request from "Test"); read items (out of every group and placement, in the Read view, back
+on unread with the held verdict, owner and guest; `e`/`u`; CLI read, unread, `list --read`, `why`); snooze (prune; an
+older Inbox's Done entry dropped); `read is true` rules (dropped on read, refused on add);
 settings migration from 0.1.0. Sources: the poll diff emitter (item on any field change, gone on a missing id, sync on
 reconnect), field mapping and caps, `act` refusing a foreign id or an action the item does not have, overlay button
 attribution. App side: the existing collector e2e grows an `item` / `gone` / `sync` case.
@@ -686,13 +706,14 @@ All accepted as recommended (Oleg, 2026-11-04).
 1. Clean break (feed 2 only, all released together) or coexistence through a second name? Recommended: clean break.
 2. Keep snooze in v2 (the decisions name only Done)? Recommended: keep, unchanged, placed by rules when it wakes.
 3. Default rule 1 `read is true → Rest`? Recommended: yes, else the read history fills the source groups.
+   **Changed (Oleg, 2026-12-14, Inbox 0.7.0)**: read items leave All for a Read view before any rule, so the rule went.
 4. Allow field conditions before a Jev question in one rule (so Jev is asked only for mail)? Recommended: yes, as a pre-filter evaluated first.
 5. Jev cache keyed by `rev` (a new message re-asks) or by item only? Recommended: by `rev`.
 6. Add `due?: number` to the item for "due within N days" rules? Recommended: not now; `due:` label.
 7. Per-source on/off in Inbox settings? Recommended: no; a rule to Rest, or the source's own setting.
 8. Rules per project as well as app-wide? Recommended: app-wide only. **Changed (Oleg, 2026-11-05)**: a project may
    override the whole set (groups, rules, agenda) in its `ctx.storage`, with "use the global rules" as the default; work
-   and personal projects need different sources and rules. Done, snooze and the Jev cache stay app-wide ("Per project").
+   and personal projects need different sources and rules. Snooze (Done until 0.6) and the Jev cache stay app-wide ("Per project").
 9. Calendar invitations as `inbox-feed` items (Accept / Decline actions)? Recommended: later; agenda slot only now.
 10. "In the Inbox" marks in source panels (decision 15, optional): an `inbox` service with placements by id? Recommended: later.
 11. App: warn on the Plugins page when a provider's major differs from a collector's? Recommended: yes, in the same app release.

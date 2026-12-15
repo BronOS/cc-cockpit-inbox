@@ -6,7 +6,7 @@ const { fakeAppStorage } = require('./fakes')
 
 const v2 = (over = {}) => ({ version: 2, groups: [{ id: 'now', name: 'Now' }], rules: [], agenda: 'bottom', ...over })
 
-test('defaults: Now, Chat, Mail, Jira, Rest (collapsed); read first, then Chat mentions and DMs, then by source', () => {
+test('defaults: Now, Chat, Mail, Jira, Rest (collapsed); Chat mentions and DMs, then by source; no read rule (0.7.0)', () => {
   const s = S.readSettings(undefined)
   assert.equal(s.version, 2)
   assert.deepEqual(s.groups.map((g) => [g.id, g.name, g.collapsed, g.badge]), [
@@ -16,9 +16,8 @@ test('defaults: Now, Chat, Mail, Jira, Rest (collapsed); read first, then Chat m
     ['jira', 'Jira', false, true],
     ['rest', 'Rest', true, false],
   ])
-  assert.deepEqual(s.rules.map((r) => [r.id, r.group]), [['read', 'rest'], ['chat-mention', 'now'], ['chat-direct', 'now'], ['chat', 'chat'], ['mail', 'mail'], ['jira', 'jira']])
-  assert.deepEqual(s.rules[0].when, [{ field: 'read', op: 'is', value: true }])
-  assert.deepEqual(s.rules[2].when, [{ field: 'sourceKind', op: 'is', value: 'chat' }, { field: 'to', op: 'is', value: 'direct' }])
+  assert.deepEqual(s.rules.map((r) => [r.id, r.group]), [['chat-mention', 'now'], ['chat-direct', 'now'], ['chat', 'chat'], ['mail', 'mail'], ['jira', 'jira']])
+  assert.deepEqual(s.rules[1].when, [{ field: 'sourceKind', op: 'is', value: 'chat' }, { field: 'to', op: 'is', value: 'direct' }])
   assert.equal(s.agenda, 'top')
   // The defaults are valid settings: reading them changes nothing, and each call is a fresh copy.
   assert.deepEqual(S.readSettings(S.defaults()), S.defaults())
@@ -31,7 +30,7 @@ test('junk, a v2 value without lists: the defaults (agenda kept when valid)', ()
   assert.deepEqual(S.readSettings({ version: 2, groups: 'no', rules: [], agenda: 'off' }), { ...S.defaults(), agenda: 'off' })
   assert.deepEqual(S.readSettings({ version: 2, groups: [], agenda: 'sideways' }), S.defaults())
   // A newer format (a downgrade) is not taken for Inbox 0.1.0's: its valid lists are kept, not replaced by the defaults.
-  const kept = S.readSettings({ version: 3, groups: [{ id: 'now', name: 'Now' }], rules: [{ id: 'a', group: 'now', when: [{ field: 'read', op: 'is', value: true }] }], agenda: 'off' })
+  const kept = S.readSettings({ version: 3, groups: [{ id: 'now', name: 'Now' }], rules: [{ id: 'a', group: 'now', when: [{ field: 'read', op: 'is', value: false }] }], agenda: 'off' })
   assert.equal(kept.version, 2)
   assert.deepEqual(kept.rules.map((r) => r.id), ['a'])
   assert.equal(kept.agenda, 'off')
@@ -148,14 +147,14 @@ test('rules: Jev alone, conditions and Jev together, bad questions and threshold
 })
 
 test('enabled: anything but false is on (a hand edit that forgot it keeps the rule working)', () => {
-  const r = (enabled) => S.readSettings(v2({ rules: [{ id: 'a', enabled, group: 'now', when: [{ field: 'read', op: 'is', value: true }] }] })).rules[0].enabled
+  const r = (enabled) => S.readSettings(v2({ rules: [{ id: 'a', enabled, group: 'now', when: [{ field: 'read', op: 'is', value: false }] }] })).rules[0].enabled
   assert.equal(r(false), false)
   assert.equal(r(true), true)
   assert.equal(r(undefined), true)
 })
 
 test('prototype keys in a stored value reach nothing', () => {
-  const raw = JSON.parse('{"version":2,"__proto__":{"agenda":"off"},"groups":[{"id":"now","name":"Now","__proto__":{"badge":true}}],"rules":[{"id":"a","group":"now","when":[{"field":"__proto__","op":"is","value":"x"}]},{"id":"b","group":"constructor","when":[{"field":"read","op":"is","value":true}]}],"agenda":"bottom"}')
+  const raw = JSON.parse('{"version":2,"__proto__":{"agenda":"off"},"groups":[{"id":"now","name":"Now","__proto__":{"badge":true}}],"rules":[{"id":"a","group":"now","when":[{"field":"__proto__","op":"is","value":"x"}]},{"id":"b","group":"constructor","when":[{"field":"read","op":"is","value":false}]}],"agenda":"bottom"}')
   const s = S.readSettings(raw)
   assert.equal(s.agenda, 'bottom')
   assert.equal(s.groups[0].badge, false)
@@ -224,4 +223,25 @@ test('override store: save validates, load reads back, clear drops it; the globa
   assert.equal(await project.get(S.KEY), undefined)
   assert.deepEqual(await S.loadOverride(project), { settings: null })
   assert.deepEqual(S.SET_NAMES, { global: 'the global rules', project: "this project's rules" })
+})
+
+test('0.7.0: a stored rule with `read is true` is dropped on read (it can never hold); a save refuses a new one; read is false / null stay', () => {
+  // 0.6.x's defaults as stored: rule 1 `read is true` → Rest, then the rest.
+  const old = { ...S.defaults(), rules: [{ id: 'read', enabled: true, group: 'rest', when: [{ field: 'read', op: 'is', value: true }] }, ...S.defaults().rules] }
+  const s = S.readSettings(old)
+  assert.deepEqual(s.rules.map((r) => r.id), S.defaults().rules.map((r) => r.id))
+  // A rule with it among other conditions goes whole (dropping only the condition would widen it).
+  const mixed = S.readSettings({ ...S.defaults(), rules: [{ id: 'm', group: 'now', when: [{ field: 'sourceKind', op: 'is', value: 'mail' }, { field: 'read', op: 'is', value: true }] }] })
+  assert.deepEqual(mixed.rules, [])
+  // What was read saves as is.
+  assert.equal(S.checkSettings(s).ok, true)
+  const refused = S.checkSettings(old)
+  assert.equal(refused.ok, false)
+  assert.equal(refused.path, 'rules[0].when[0].value')
+  assert.match(refused.reason, /^rule 1, condition 1: read is true can never hold: read items are in the Read view/)
+  for (const value of [false, null]) {
+    const ok = S.checkSettings({ ...S.defaults(), rules: [{ id: 'x', group: 'now', when: [{ field: 'read', op: 'is', value }] }] })
+    assert.equal(ok.ok, true, String(value))
+    assert.equal(ok.settings.rules.length, 1)
+  }
 })

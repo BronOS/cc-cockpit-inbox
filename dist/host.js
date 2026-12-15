@@ -4,7 +4,7 @@
 //
 //   sources (lib/sources.js: snapshot, item / gone / sync events)
 //     → rules (lib/rules.js, Jev answers from lib/jev.js) → groups → one `state` message to the panel
-//   Done and snooze (lib/state.js), search (lib/search.js), settings (lib/settings.js), `ccc inbox` (lib/cli.js;
+//   the Read view and snooze (lib/state.js), search (lib/search.js), settings (lib/settings.js), `ccc inbox` (lib/cli.js;
 //   its `rules` and `groups` commands in lib/rulescli.js), the `inbox` service's groups and `new` event (lib/fresh.js)
 //
 // Placement: an item keeps its placement until something about it changes, so the list does not move
@@ -14,8 +14,10 @@
 // when the rules change or a source joins or leaves, and that full placement runs inside `jev.sweep`
 // so Jev requests still queued for items gone or questions edited are dropped, never asked.
 //
-// Done is Inbox's own memory and never calls the source (design-v2 "Inbox's own memory"): marking read
-// is the source's action, offered beside it. Every other action, `open` included, goes back to the
+// Read items (`read: true`, a fact from the source) are out of the list before any placement, the
+// provider's verdict and Inbox's rules alike, and sit in the Read view (design-v2 "Read items and the
+// Read view", 0.7.0): a read change keeps the item's `rev`, so a verdict held at that rev would keep a
+// read row in Now. Mark read and unread are the source's actions; every action, `open` included, goes back to the
 // source as `act(id, action)` on the `useAll` handle of the item's own plugin; the host checks the
 // action is one the item lists and shows the source's `message` when it refuses.
 //
@@ -27,7 +29,7 @@
 // the reason, stores and applies one that does (`ccc inbox rules` and `groups` go through the same check
 // and the same save functions, so a Claude tab's edit is a page save). App scope edits the global set (ctx.appStorage),
 // project scope this project's own (ctx.storage) or switches it back to the global; the set in force
-// is the project's own when it has one (applyEffective). Done, snooze and the Jev answers stay app-wide. It also answers the page's "Test" of one rule over the
+// is the project's own when it has one (applyEffective). Snooze and the Jev answers stay app-wide. It also answers the page's "Test" of one rule over the
 // items it holds now, with cached Jev answers only (never a request). The page gets the settings, the
 // field table, the sources (label, scope, state, count) and whether a `jev` provider is there; Inbox
 // has no secrets, and nothing else goes to it.
@@ -49,22 +51,20 @@ const RC = require('./lib/rulescli')
 const PANEL = 'main'
 const FEED = 'inbox-feed'
 const ANNOTATE = 'inbox-annotate'
-const ITEM_TYPE = 'inbox-item'
 // The service Inbox provides (README "Services it provides"): the groups in force and a `new` event.
 const SERVICE = 'inbox'
-const DONE_BUTTON = 'inbox-done'
 const CALL_MS = 10000
 // How long `ccc inbox` waits for the first read (the plugin command limit is 30 s).
 const CLI_WAIT_MS = 20000
 const REFRESH_S = 60
 const UNDO_MS = 6000
 // Jev answers of other windows are read this often (every answer is its own key: a full read is one
-// call per cached answer, so not every minute like the Done entries). A missed one costs a duplicate
+// call per cached answer, so not every minute like the snooze entries). A missed one costs a duplicate
 // request, never a different order.
 const JEV_LOAD_MS = 10 * 60000
 const AGENDA_HEIGHT = 140
 // The panel message must stay under the app's post limit (1 MiB of JSON text,
-// MAX_PANEL_MESSAGE_LENGTH): rows per group, Done entries and search results are capped (the counts
+// MAX_PANEL_MESSAGE_LENGTH): rows per group, Read rows and search results are capped (the counts
 // go with them), previews cut. Those caps alone do not bound the total: settings allow 20 groups of
 // 200 rows, each row up to ~2 KB (title, preview, labels, actions), so a heavy inbox passes the
 // limit, the post throws and the panel would freeze on its last state with no word. So publish()
@@ -97,6 +97,8 @@ const FULL_FIT = Object.freeze({ rows: ROWS_SHOWN, preview: PREVIEW_SHOWN })
 // not judged (yet), drawn first, counted in the badge. Its id cannot be a provider's (those start with a-z).
 const UNJUDGED = '_unjudged'
 const UNJUDGED_NAME = 'Not judged yet'
+// `ccc inbox list --read`'s one group id (never a group of a set or a provider: those start with a-z).
+const READ_GROUP = '_read'
 // A full `memory` push: the newest entries for items in the feeds (the contract's page).
 const MEMORY_FULL = 1000
 // After a failed `memory` call no diff push for this long (the next one carries everything still unsent).
@@ -104,10 +106,10 @@ const MEMORY_RETRY_MS = 60000
 // What the page sends with Wrong?: actions looked at (the provider offers at most 6) and the note before it is cut.
 const WRONG_SCAN = 50
 const WRONG_NOTE_SCAN = 5000
-const OLD_APP = 'Inbox 0.2.0 needs cc-cockpit 0.10.0 or newer (slots, overlay buttons and the services collector). Update the app.'
+const OLD_APP = 'Inbox needs cc-cockpit 0.10.0 or newer (slots and the services collector). Update the app.'
 
 // What a failed panel action is called in its notice: the button's words, not the message type.
-const ACTION_NAMES = { open: 'Open', done: 'Done', snooze: 'Snooze', undo: 'Undo', restore: 'Back to Inbox', refresh: 'Refresh', act: 'That action' }
+const ACTION_NAMES = { open: 'Open', snooze: 'Snooze', undo: 'Undo', refresh: 'Refresh', act: 'That action' }
 
 const cut = (s, max) => (typeof s === 'string' && s.length > max ? `${s.slice(0, max - 1)}…` : s)
 
@@ -129,6 +131,8 @@ const byRank = (a, b) => a.rank - b.rank || byTime(a, b)
 
 /** The unread rule (`read: null` is no read state and does not count): the groups' counts and the badge. */
 const isUnread = (item) => item.read === false
+/** Out of the list, in the Read view (0.7.0): only a source's `true`; `null` (no read state) stays in the list. */
+const isRead = (item) => item.read === true
 
 /** The part of a source's line both the panel and the settings page show (the host adds its own extras). */
 const sourceLine = (s) => ({
@@ -142,13 +146,15 @@ const sourceLine = (s) => ({
   count: s.items.length,
 })
 
-/** Does this app have what Inbox 0.2.0 builds on (0.10.0: the collector, slots, overlay type buttons)? */
+/**
+ * Does this app have what Inbox builds on (0.10.0: the collector and slots)? Overlay buttons were needed only for
+ * Inbox's own "Done (Inbox)" button, gone in 0.7.0, so they are no longer checked.
+ */
 function appIsNew(ctx) {
   return (
     typeof (ctx.services && ctx.services.useAll) === 'function' &&
     typeof ctx.slots === 'object' &&
-    ctx.slots !== null &&
-    typeof (ctx.overlay && ctx.overlay.buttons) === 'function'
+    ctx.slots !== null
   )
 }
 
@@ -202,8 +208,8 @@ function createInbox(ctx, opts = {}) {
   /** Place every item on the next build (start, rules change, a source joining or leaving). */
   let needFull = true
   let sourceIds = null
-  /** The last build: groups of rows, every live item by key, the sources' views and descriptions. */
-  let view = { groups: [], live: new Map(), list: [], descs: new Map() }
+  /** The last build: groups of rows, the Read view's rows, every live item by key, the sources' views and descriptions. */
+  let view = { groups: [], read: [], live: new Map(), list: [], descs: new Map() }
   let started = false
   let updatedAt = null
   let lastUndo = null
@@ -374,7 +380,7 @@ function createInbox(ctx, opts = {}) {
   }
 
   /**
-   * Bring `view` in line with the sources, the Done memory and the rules. Visible items keep their
+   * Bring `view` in line with the sources, the read state, the snooze memory and the rules. Visible items keep their
    * placement unless their object changed (a new copy from the source) or they are dirty; a full
    * placement drops them all and runs inside `jev.sweep`.
    */
@@ -422,7 +428,19 @@ function createInbox(ctx, opts = {}) {
       if (full) placed.clear()
       for (const k of dirty) placed.delete(k)
       const visible = []
+      const read = []
       for (const [key, item] of live) {
+        // Read first, before snooze and before any placement (rule 2): a read row is in the Read view whatever
+        // its snooze, and never in a group. Its placement is dropped, so Mark unread places it again: the
+        // provider's verdict is still held at the same rev (no new model call), Inbox's from its Jev cache.
+        if (isRead(item)) {
+          placed.delete(key)
+          // Queued or parked Jev work for it would ask about a row no group shows; cached answers stay, so Mark
+          // unread places it again for free.
+          jev.forget(item.source, item.id)
+          read.push({ key, item })
+          continue
+        }
         const st = state.status(item, t)
         if (st.hidden) {
           // Placed again when it comes back (a woken snooze, an undo): the rules decide where.
@@ -445,9 +463,10 @@ function createInbox(ctx, opts = {}) {
         // sweep does the same for everything at once).
         if (!full) jev.forget(p.item.source, p.item.id)
       }
-      return visible
+      read.sort(byTime)
+      return { visible, read }
     }
-    const visible = full ? jev.sweep(run) : run()
+    const { visible, read } = full ? jev.sweep(run) : run()
     needFull = false
     dirty.clear()
     const groups = settings.groups.map((g) => ({ ...g, rows: [] }))
@@ -456,7 +475,7 @@ function createInbox(ctx, opts = {}) {
     for (const r of visible) (at.get(r.placement.group) || at.get(REST)).rows.push(r)
     for (const g of groups) g.rows.sort(byTime)
     // `groups` are Inbox's own (the 0.5.0 list, and a guest's while a provider is active); `placed` the provider's.
-    view = { groups, live, list, descs, active: placing, placed: placing ? placedGroups(visible) : null }
+    view = { groups, read, live, list, descs, active: placing, placed: placing ? placedGroups(visible) : null }
     return view
   }
 
@@ -547,7 +566,7 @@ function createInbox(ctx, opts = {}) {
    * One row of the owner's state while a provider is active. A row it placed: its fields, no rule reason, and no
    * annotator line when it has a summary (rule 4). Any other row is Inbox's: the rule's reason, and in Not judged
    * yet `notJudged` (the page draws the source's preview, no chip, no Wrong?). `marks`: `back`, or a search hit's
-   * `done` / `snoozed`.
+   * `snoozed`.
    */
   function ownerRow(r, group, fit, marks) {
     if (!r.pl) {
@@ -572,50 +591,63 @@ function createInbox(ctx, opts = {}) {
     return pl ? [pl.summary, pl.why] : []
   }
 
-  /** Search results grouped as the owner's list is while a provider is active. */
+  /** A Read view row (or a read search hit): the item as its source gave it, with the source's actions, no placement. */
+  const readRowOut = (key, item, fit) => rowOut(key, item, {}, fit)
+
+  /**
+   * The read hits of a search: newest first, their own cap (`fit.rows`, as a group's), so many unread hits never
+   * hide every read one; publish()'s budget shrinks `fit` for both. Never placed (rule 2), so a read hit says
+   * nothing a group or a rule would.
+   */
+  function readHits(read, fit) {
+    read.sort(byTime)
+    return read.slice(0, fit.rows).map((r) => readRowOut(r.key, r.item, fit))
+  }
+
+  /** Search results grouped as the owner's list is while a provider is active; read hits in their own list. */
   function ownerSearchOut(t, fit) {
-    const hits = search(query, [...view.live.values()], state.doneList(view.live), placedText)
+    const hits = search(query, [...view.live.values()], placedText)
     const groups = view.placed.map((g) => ({ id: g.id, name: g.name, rows: [] }))
     const at = new Map(groups.map((g) => [g.id, g]))
     const o = { now: t, kindOf: (id) => descOf(id).kind, jevAnswer: jev.cachedAnswer }
-    const done = []
+    const read = []
     for (const h of hits) {
       const key = keyOf(h.pluginId, h.id)
-      if (!h.item) {
-        done.push({ key, source: h.pluginId, id: h.id, title: h.title, done: true })
+      if (isRead(h.item)) {
+        read.push({ key, item: h.item })
         continue
       }
       const p = placed.get(key)
       const ruled = p ? p.placement : placeItem(settings, h.item, o)
       const hidden = state.status(h.item, t).hidden
       const target = targetOf(key, h.item, ruled)
-      at.get(target.group).rows.push({ key, item: h.item, placement: ruled, pl: target.pl, done: h.done, snoozed: hidden && !h.done })
+      at.get(target.group).rows.push({ key, item: h.item, placement: ruled, pl: target.pl, snoozed: hidden })
     }
     let shown = 0
     for (const g of groups) {
       g.rows.sort(byTime)
-      g.rows = g.rows.slice(0, Math.max(0, fit.rows - shown)).map((r) => ownerRow(r, g.id, fit, { done: r.done, snoozed: r.snoozed }))
+      g.rows = g.rows.slice(0, Math.max(0, fit.rows - shown)).map((r) => ownerRow(r, g.id, fit, { snoozed: r.snoozed }))
       shown += g.rows.length
     }
-    return { query, count: hits.length, groups: groups.filter((g) => g.rows.length), done: done.slice(0, Math.max(0, fit.rows - shown)) }
+    return { query, count: hits.length, groups: groups.filter((g) => g.rows.length), read: readHits(read, fit) }
   }
 
-  /** Search results grouped as the list is; Done and snoozed items marked, Done entries with no live item last. */
+  /** Search results grouped as the list is, snoozed items marked; read hits in their own list (the Read section). */
   function searchOut(t, fit, mode) {
     if (!query) return null
     if (mode === 'owner') return ownerSearchOut(t, fit)
     // A guest's search runs over the sources' own items: a hit on an annotator's line would tell what it says.
     const guest = mode === 'guest'
     const items = [...view.live.values()]
-    const hits = search(query, guest ? items.map(plainOf) : items, state.doneList(view.live))
+    const hits = search(query, guest ? items.map(plainOf) : items)
     const groups = view.groups.map((g) => ({ id: g.id, name: g.name, rows: [] }))
     const at = new Map(groups.map((g) => [g.id, g]))
     const o = { now: t, kindOf: (id) => descOf(id).kind, jevAnswer: jev.cachedAnswer }
-    const done = []
+    const read = []
     for (const h of hits) {
       const key = keyOf(h.pluginId, h.id)
-      if (!h.item) {
-        done.push({ key, source: h.pluginId, id: h.id, title: h.title, done: true })
+      if (isRead(h.item)) {
+        read.push({ key, item: h.item })
         continue
       }
       // A guest's hit is placed again over the source's own item (guestGroups); a hidden item has no placement (Jev is
@@ -623,15 +655,15 @@ function createInbox(ctx, opts = {}) {
       const p = guest ? null : placed.get(key)
       const placement = p ? p.placement : placeItem(settings, h.item, o)
       const hidden = state.status(h.item, t).hidden
-      ;(at.get(placement.group) || at.get(REST)).rows.push({ key, item: h.item, placement, done: h.done, snoozed: hidden && !h.done })
+      ;(at.get(placement.group) || at.get(REST)).rows.push({ key, item: h.item, placement, snoozed: hidden })
     }
     let shown = 0
     for (const g of groups) {
       g.rows.sort(byTime)
-      g.rows = g.rows.slice(0, Math.max(0, fit.rows - shown)).map((r) => rowOut(r.key, r.item, { reason: r.placement.reason, jev: r.placement.jev, done: r.done, snoozed: r.snoozed }, fit))
+      g.rows = g.rows.slice(0, Math.max(0, fit.rows - shown)).map((r) => rowOut(r.key, r.item, { reason: r.placement.reason, jev: r.placement.jev, snoozed: r.snoozed }, fit))
       shown += g.rows.length
     }
-    return { query, count: hits.length, groups: groups.filter((g) => g.rows.length), done: done.slice(0, Math.max(0, fit.rows - shown)) }
+    return { query, count: hits.length, groups: groups.filter((g) => g.rows.length), read: readHits(read, fit) }
   }
 
   /**
@@ -655,7 +687,7 @@ function createInbox(ctx, opts = {}) {
   }
 
   /**
-   * The panel's whole state: groups, source lines, Done view, search, undo. `fit` caps rows per
+   * The panel's whole state: groups, source lines, the Read view, search, undo. `fit` caps rows per
    * group and preview length (publish() lowers them when the message would pass the post limit);
    * `limited` is the panel's line saying so.
    */
@@ -681,7 +713,6 @@ function createInbox(ctx, opts = {}) {
     }))
     const shownBy = new Map()
     for (const g of src) for (const r of g.rows) shownBy.set(r.item.source, (shownBy.get(r.item.source) || 0) + 1)
-    const doneAll = state.doneList(view.live)
     return {
       type: 'state',
       version: 2,
@@ -699,12 +730,11 @@ function createInbox(ctx, opts = {}) {
         overCap: s.overCap,
         shown: shownBy.get(s.pluginId) || 0,
       })),
-      done: {
-        count: doneAll.length,
-        rows: doneAll.slice(0, fit.rows).map((e) => {
-          const d = descOf(e.pluginId)
-          return { key: keyOf(e.pluginId, e.id), source: e.pluginId, id: e.id, title: e.title, at: e.at, live: e.live, badge: d.badge, color: d.color, label: d.label }
-        }),
+      // The Read view: every live read item, newest first, with the source's actions (Mark unread). Inbox's own data
+      // only, owner and guest alike (a guest's from the source's own item: no annotator's line or labels).
+      read: {
+        count: view.read.length,
+        rows: view.read.slice(0, fit.rows).map((r) => readRowOut(r.key, guest ? plainOf(r.item) : r.item, fit)),
       },
       search: searchOut(t, fit, mode),
       undo: lastUndo && t < lastUndo.until ? { label: lastUndo.label, until: lastUndo.until } : null,
@@ -798,7 +828,7 @@ function createInbox(ctx, opts = {}) {
     }
     // Open settings pages hear of the annotators' changes (a slow first snapshot, a refusal, one joining).
     for (const p of settingsPages) p.pushAnnotators()
-    // The provider hears of Done, snooze, undo and a done item back on a new rev (rule 5): a diff, when there is one.
+    // The provider hears of snooze, undo and a snoozed item back (rule 5): a diff, when there is one.
     if (placement) scheduleMemory()
     const b = badgeOf()
     if (b !== lastBadge) {
@@ -1014,8 +1044,8 @@ function createInbox(ctx, opts = {}) {
 
   /**
    * Both sets (the global one: another window may have saved it; this project's: read the same way,
-   * though only this project's page writes it), what other windows may have written: Done and
-   * snooze, now and then the Jev answers.
+   * though only this project's page writes it), what other windows may have written: snooze, now
+   * and then the Jev answers.
    */
   async function readSettings() {
     try {
@@ -1061,7 +1091,9 @@ function createInbox(ctx, opts = {}) {
   async function announceWoken(t) {
     let sent = 0
     for (const e of state.woken(t)) {
-      const fresh = t - e.until <= NOTIFY_WITHIN_MS && view.live.has(keyOf(e.pluginId, e.id))
+      // A read item is in the Read view: its snooze ending says nothing new (marked handled all the same).
+      const it = view.live.get(keyOf(e.pluginId, e.id))
+      const fresh = t - e.until <= NOTIFY_WITHIN_MS && Boolean(it) && !isRead(it)
       if (fresh && sent < NOTIFY_MAX) {
         sent++
         // Not awaited: notify resolves when the notification is shown, and a refresh must not wait.
@@ -1111,25 +1143,15 @@ function createInbox(ctx, opts = {}) {
 
   /** A live item by key (hidden or not), or null. */
   const liveByKey = (key) => (typeof key === 'string' ? view.live.get(key) || null : null)
-  /** A live item not hidden by Done or snooze, or null. */
+  /** A live item in the list (not read, not snoozed), or null. */
   const visibleByKey = (key) => {
     const it = liveByKey(key)
-    return it && !state.status(it, now()).hidden ? it : null
+    return it && !isRead(it) && !state.status(it, now()).hidden ? it : null
   }
   const memoryRow = (it) => ({ pluginId: it.source, id: it.id, title: it.title, badge: descOf(it.source).badge, rev: it.rev })
 
   function setUndo(token, label, t) {
     lastUndo = { token, label, until: t + UNDO_MS }
-  }
-
-  /** Done in Inbox's memory only: the source is never called. Resolves the item, or null when there is none to mark. */
-  async function markDone(key) {
-    const it = visibleByKey(key)
-    if (!it) return null
-    const t = now()
-    setUndo(await state.done(memoryRow(it), t), `Done: ${it.title}`, t)
-    publish()
-    return it
   }
 
   /** Snooze in Inbox's memory only. Resolves `{ item, until }` (the time that was stored), or null when there is none to snooze (or no such choice). */
@@ -1148,21 +1170,24 @@ function createInbox(ctx, opts = {}) {
    * when the item does not list the action (the source checks again). Resolves the source's reply with
    * the action's label.
    */
-  async function runAction(key, action) {
+  async function runAction(key, action, undoRead = false) {
     const it = liveByKey(key)
     if (!it) return { ok: false, message: 'that item is no longer in the Inbox' }
-    const a = typeof action === 'string' ? (it.actions || []).find((x) => x.id === action) : null
+    const listed = (id) => (it.actions || []).find((x) => x.id === id)
+    // The Undo of a Mark read may run before the source's `item` event (read, markUnread listed) arrived: the item
+    // then still lists markRead only. Either one shows the source has read state, so markUnread is accepted there
+    // (the source checks again). Every other path needs the action listed.
+    const a = typeof action !== 'string' ? null : listed(action) || (undoRead && action === 'markUnread' && listed('markRead') ? { id: 'markUnread', label: 'Mark unread' } : null)
     if (!a) return { ok: false, message: action === 'open' ? 'this item cannot be opened' : 'this item has no such action now' }
     const label = descOf(it.source).label
     const handle = sources.handle(it.source)
     if (!handle) return { ok: false, label: a.label, message: `${label} is no longer a source` }
-    // Opening a "back" item or a woken snooze ends that mark (it was seen); a hidden one (opened from
-    // the Done view or a search) stays done.
+    // Opening a woken snooze ends that mark (it was seen); a snoozed one (opened from a search) stays snoozed.
     // Decided before the act but applied after a successful one, so a failed or timed-out open keeps the mark.
     const endsMark = action === 'open' && !state.status(it, now()).hidden
-    // An open carries the person's "Close the item after Mark read or Done" (settings.js `closeOnAction`):
+    // An open carries the person's "Close the item after Mark read" (settings.js `closeOnAction`):
     // the source's toolbar buttons run in its own host, so the source keeps it in the overlay's type data.
-    // A source that predates it ignores the third argument and keeps closing on Done only.
+    // A source that predates it ignores the third argument and keeps its own behaviour.
     const opts = action === 'open' ? [{ closeOnAction: settings.closeOnAction }] : []
     let answer
     try {
@@ -1176,6 +1201,13 @@ function createInbox(ctx, opts = {}) {
     }
     const reply = actReplyOf(answer)
     if (endsMark && reply.ok) await state.restore(it.source, it.id)
+    // Mark read from Inbox (a row action, `e`, `ccc inbox read` or `act … markRead`): the row leaves the list once
+    // the source's `item` event says read, so the person gets 6 s to take it back (the source's Mark unread).
+    if (action === 'markRead' && reply.ok) {
+      const t = now()
+      setUndo({ read: key, rev: it.rev }, `Read: ${it.title}`, t)
+      schedulePublish()
+    }
     if (action === 'open') schedulePublish()
     return { ...reply, label: a.label }
   }
@@ -1209,8 +1241,8 @@ function createInbox(ctx, opts = {}) {
 
   /**
    * What the provider should hold of Inbox's memory for the items in the feeds now, by key: a hidden item's entry
-   * (done or snooze at the stored rev), and `none` at the item's rev for one that came back (a new rev, a woken
-   * snooze): taken back.
+   * (snooze at the stored rev), and `none` at the item's rev for one that came back (a new rev, a woken snooze):
+   * taken back. Only snooze since 0.7.0 (no Done; the contract keeps `done` valid for older Inboxes).
    */
   function memoryWanted(t) {
     const out = new Map()
@@ -1317,7 +1349,8 @@ function createInbox(ctx, opts = {}) {
     const it = liveByKey(m.key)
     const pl = it ? placement.at(m.key) : null
     const action = m.type === 'wrong' ? 'wrong' : m.action
-    const offered = pl && it && pl.rev === it.rev && judgedOf(m.key, it) ? (pl.rowActions || []).find((a) => a.id === action) : null
+    // A read item is out of the provider's groups (rule 2) though its rev is unchanged: no placement action on it.
+    const offered = pl && it && !isRead(it) && pl.rev === it.rev && judgedOf(m.key, it) ? (pl.rowActions || []).find((a) => a.id === action) : null
     if (!offered) return notice('That row changed meanwhile: try again.', from)
     // The form was filled in for the version the row showed when it opened: a new reply since (a new rev) is not what
     // the person judged, so the correction is not sent to it.
@@ -1354,27 +1387,13 @@ function createInbox(ctx, opts = {}) {
       case 'wrong':
         await placementAction(m, from)
         return
-      case 'done':
-        await markDone(m.key)
-        return
       case 'snooze':
         await snoozeItem(m.key, m.choice)
         return
       case 'undo':
-        if (lastUndo) {
-          const { token } = lastUndo
-          lastUndo = null
-          await state.undo(token)
-        }
+        await undoLast(from, typeof m.id === 'number' ? m.id : undefined)
         publish()
         return
-      case 'restore': {
-        // "Back to Inbox" in the Done view: the entry goes, the rules place the item again.
-        const e = typeof m.key === 'string' ? state.entries().get(m.key) : null
-        if (e) await state.restore(e.pluginId, e.id)
-        publish()
-        return
-      }
       case 'groupOpen':
         await rememberOpen(m.id, m.open)
         return
@@ -1384,6 +1403,31 @@ function createInbox(ctx, opts = {}) {
         return
       default:
     }
+  }
+
+  /**
+   * Take back the last read or snooze. A read goes back through the source (its Mark unread, which the item lists
+   * once the source sent it as read); a refusal is the clicking view's notice. Resolves the source's reply for a read.
+   */
+  async function undoLast(from, id, cli = false) {
+    // Expired, or not the toast the page showed (`id` is its `until`): an Undo pressed late, or after a newer
+    // read or snooze replaced it, must not take back something else.
+    if (!lastUndo || now() >= lastUndo.until) return { ok: false, message: 'nothing to undo now' }
+    if (id !== undefined && id !== lastUndo.until) return { ok: false, message: 'that undo has been replaced' }
+    const { token } = lastUndo
+    lastUndo = null
+    if (!token || typeof token.read !== 'string') {
+      await state.undo(token)
+      return { ok: true }
+    }
+    // New content since the read (a new rev): Mark unread would act on something the person has not seen.
+    const it = liveByKey(token.read)
+    if (it && it.rev !== token.rev) return { ok: false, message: 'the item changed since it was read' }
+    const reply = await runAction(token.read, 'markUnread', true)
+    // A panel's Undo: the refusal goes to the clicking view only (notice()'s rule); `ccc inbox undo` gets it on
+    // stderr alone, never as a notice to every view (the text is the source's).
+    if (!reply.ok && !cli) notice(`Undo failed: ${reply.message || 'the source refused'}`, from)
+    return reply
   }
 
   async function onPanelMessage(m, from) {
@@ -1405,19 +1449,8 @@ function createInbox(ctx, opts = {}) {
     )
   }
 
-  // "Done (Inbox)" in the toolbar of every `inbox-item` overlay of an item Inbox holds and shows. The
-  // overlay's data came from its opener: only a key Inbox has itself gets the button. It closes the
-  // overlay when the person's `closeOnAction` is on, read at click time from the set in force (never
-  // from the overlay's data, which the opener wrote).
-  disposers.push(
-    ctx.overlay.buttons(ITEM_TYPE, (info) => {
-      const d = info && info.type && info.type.data
-      if (!isObj(d) || typeof d.source !== 'string' || typeof d.id !== 'string') return []
-      const key = keyOf(d.source, d.id)
-      if (!visibleByKey(key)) return []
-      return [{ id: DONE_BUTTON, label: 'Done (Inbox)', run: async () => ((await markDone(key)) && settings.closeOnAction ? { close: true } : undefined) }]
-    })
-  )
+  // No overlay button of Inbox's own since 0.7.0 (its "Done (Inbox)" went with Done): an item's overlay has its
+  // source's buttons only, Mark read among them.
   disposers.push(ctx.schedule(REFRESH_S, () => tick()))
 
   // ---- the settings page ----
@@ -1443,7 +1476,7 @@ function createInbox(ctx, opts = {}) {
   }
 
   /**
-   * One rule of a draft tried over the items Inbox shows now (Done and snoozed left out), with cached
+   * One rule of a draft tried over the items Inbox shows now (read and snoozed left out), with cached
    * Jev answers only: how many it would place where it stands (earlier rules take theirs first), how
    * many it holds for on its own, how many wait for a Jev answer, and five of the placed ones. A
    * disabled rule is tried as if enabled. The draft is checked like a save first. `opts` (for `ccc
@@ -1466,7 +1499,7 @@ function createInbox(ctx, opts = {}) {
     let holds = 0
     let pending = 0
     for (const [key, item] of view.live) {
-      if (state.status(item, t).hidden) continue
+      if (isRead(item) || state.status(item, t).hidden) continue
       total++
       const r = checkRule(rule, item, { ...o, kind: kindOf(item.source) })
       if (r.result === 'held') holds++
@@ -1631,6 +1664,11 @@ function createInbox(ctx, opts = {}) {
     return out
   }
 
+  /** The Read view as `ccc inbox list --read` numbers it: newest first, no placement (read items are never placed). */
+  function cliReadRows() {
+    return view.read.map((r) => ({ key: r.key, item: r.item, pluginId: r.item.source, id: r.item.id, title: r.item.title, badge: descOf(r.item.source).badge, group: 'Read', groupId: READ_GROUP, reason: null, at: r.item.time, read: true, ...(r.item.line ? { line: r.item.line, lineBy: r.item.lineBy } : {}) }))
+  }
+
   /** Wait for the first read of the sources, within the CLI's deadline (it has per-call timeouts; this is the belt to them). */
   async function firstRead() {
     let timer
@@ -1710,25 +1748,37 @@ function createInbox(ctx, opts = {}) {
       await firstRead()
       build(now())
       const rows = cliRows()
+      const readRows = cliReadRows()
       // The list names the set only when it is this project's own (the usual case says nothing new);
-      // `why` always names it.
-      if (p.cmd === 'list') return { stdout: CLI.formatList(rows, now(), settingsSet === 'project' ? S.SET_NAMES.project : null) }
+      // `why` always names it. `--read`: the Read view, which no set places.
+      if (p.cmd === 'list') return { stdout: p.read ? CLI.formatList(readRows, now(), null, { read: true }) : CLI.formatList(rows, now(), settingsSet === 'project' ? S.SET_NAMES.project : null) }
       if (p.cmd === 'undo') {
         // Same window as the panel's toast: after it the entry is not offered any more.
-        if (!lastUndo || now() >= lastUndo.until) return { stderr: `Nothing to undo (undo lasts ${UNDO_MS / 1000} seconds after a done or snooze).\n`, code: 1 }
+        if (!lastUndo || now() >= lastUndo.until) return { stderr: `Nothing to undo (undo lasts ${UNDO_MS / 1000} seconds after a read or snooze).\n`, code: 1 }
         const { label } = lastUndo
         try {
-          await act({ type: 'undo' })
+          const reply = await undoLast(null, undefined, true)
+          publish()
+          if (!reply.ok) return { stderr: `undo failed: ${CLI.oneLine(reply.message || 'the source refused', 300)}\n`, code: 1 }
         } catch (e) {
           return { stderr: `undo failed: ${CLI.oneLine(why(e), 300)}\n`, code: 1 }
         }
         return { stdout: `Undone: ${CLI.oneLine(label, CLI.MAX_TITLE + 20)}\n` }
       }
-      const got = CLI.resolve(rows, p.target)
+      // A number counts in the list the command is for: `unread` in `list --read`, every other one in `list`. A ref
+      // names a row of either (`why`, `open` and `act` work on a read item too).
+      const numbered = /^\d+$/.test(p.target)
+      // A ref in both lists (a row seen read and unread across a refresh): refuse rather than pick one.
+      if (!numbered && p.cmd === 'unread' && CLI.resolve(rows, p.target).row && CLI.resolve(readRows, p.target).row) {
+        return { stderr: `${CLI.oneLine(p.target, 80)} names a row in both lists: use its number from ccc inbox list or ccc inbox list --read.\n`, code: 1 }
+      }
+      const got = p.cmd === 'unread' ? CLI.resolve(readRows, p.target, { read: true }) : numbered ? CLI.resolve(rows, p.target) : CLI.resolve([...rows, ...readRows], p.target)
       if (got.error) return { stderr: `${got.error}\n`, code: 1 }
       const row = got.row
       const title = CLI.oneLine(row.title, CLI.MAX_TITLE)
       if (p.cmd === 'why') {
+        // Read: out before any rule or verdict (rule 2), so there is no trace to give.
+        if (row.read) return { stdout: CLI.formatWhyRead(row) }
         // The same pass as the row, from cached Jev answers only: asking is the sweep's job, not a read's.
         const t = now()
         const tr = traceItem(settings, row.item, { now: t, kindOf: (id) => descOf(id).kind, jevAnswer: jev.cachedAnswer })
@@ -1745,12 +1795,20 @@ function createInbox(ctx, opts = {}) {
           if (!reply.ok) return { stderr: `open failed: ${CLI.oneLine(reply.message || 'the source refused', 300)}\n`, code: 1 }
           return { stdout: `Opened ${title}\n` }
         }
-        // The list was built before the call: the item may have been hidden (another window, a
-        // panel click) or gone since, and then nothing was marked, so no "Done:" line.
-        if (p.cmd === 'done') {
-          if (!(await markDone(row.key))) return { stderr: 'That item is no longer in the list: run `ccc inbox list` again.\n', code: 1 }
-          return { stdout: `Done: ${title}\n` }
+        // Mark read and unread are the source's actions, the same path as `act` (and as the row's buttons and `e`/`u`):
+        // a read from here gets the undo too (runAction).
+        if (p.cmd === 'read' || p.cmd === 'unread') {
+          if (p.cmd === 'read' && row.read) return { stderr: `Already read: ${title}\n`, code: 1 }
+          const action = p.cmd === 'read' ? 'markRead' : 'markUnread'
+          const has = (row.item.actions || []).some((a) => a.id === action)
+          if (!has) return { stderr: `This item has no ${p.cmd === 'read' ? 'Mark read' : 'Mark unread'} at its source.\n`, code: 1 }
+          const reply = await runAction(row.key, action)
+          if (!reply.ok) return { stderr: `${CLI.oneLine(reply.label || action, 40)} failed: ${CLI.oneLine(reply.message || 'the source refused', 300)}\n`, code: 1 }
+          return { stdout: `${p.cmd === 'read' ? 'Read' : 'Unread'}: ${title}\n` }
         }
+        // The list was built before the call: the item may have been hidden (another window, a
+        // panel click) or gone since, and then nothing was snoozed.
+        if (row.read) return { stderr: 'That item is read: snooze is for the list (ccc inbox list).\n', code: 1 }
         const snoozed = await snoozeItem(row.key, p.choice)
         if (!snoozed) return { stderr: 'That item is no longer in the list: run `ccc inbox list` again.\n', code: 1 }
         const { until } = snoozed

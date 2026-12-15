@@ -543,3 +543,42 @@ test('a sync buffered during a snapshot still gets the full memory push when a f
   assert.equal(seen.loaded.length, 2, 'the restart still gets the whole memory: ' + JSON.stringify(seen.loaded))
   store.dispose()
 })
+
+test('0.7.0: a read item leaves the provider\'s group the moment it is read and comes back on unread, with no new provider call; owner and guest get the Read view', T, async () => {
+  const { ctx, pl, inbox } = await active({
+    items: [item2('a1', { title: 'Report' }), item2('a2'), item2('r0', { read: true, time: NOW - HOUR })],
+    sync: { groups: GROUPS, placements: [P('a1', { extra: { summary: 'Ann wants the report', why: 'asks you directly' } }), P('a2'), P('r0')], status: { text: 'on' } },
+  })
+  // Judged and read already: in the Read view, not in the provider's group (its verdict at this rev does not win).
+  let owner = stateOf(ctx, 'desktop')
+  assert.deepEqual(rowsBy(owner), { act: ['a1', 'a2'] })
+  assert.deepEqual(owner.read.rows.map((r) => r.id), ['r0'])
+  const calls = pl.calls.length
+  // Read at the source (same rev): out of To act on at once.
+  ctx.emitFeed('bronos.mail', 'item', item2('a1', { title: 'Report', read: true }))
+  await settle()
+  owner = stateOf(ctx, 'desktop')
+  assert.deepEqual(rowsBy(owner), { act: ['a2'] })
+  assert.deepEqual(owner.read.rows.map((r) => r.id), ['a1', 'r0'])
+  const readRow = owner.read.rows[0]
+  assert.equal(readRow.badge, 'MAIL')
+  for (const f of ['summary', 'why', 'rowActions', 'reason']) assert.equal(f in readRow, false, `a read row carries no ${f}`)
+  // The guest's Read view: Inbox's own data, no provider field either.
+  const guest = stateOf(ctx, 'web:1')
+  assert.deepEqual(guest.read.rows.map((r) => r.id), ['a1', 'r0'])
+  assert.ok(!JSON.stringify(guest).includes('Ann wants the report'))
+  assert.deepEqual(rowsBy(guest).act, undefined, 'a guest has Inbox\'s own groups')
+  assert.ok(!Object.values(rowsBy(guest)).flat().includes('a1'))
+  // Unread again: back in To act on from the held verdict; the provider was never asked again.
+  ctx.emitFeed('bronos.mail', 'item', item2('a1', { title: 'Report', read: false }))
+  await settle()
+  owner = stateOf(ctx, 'desktop')
+  assert.deepEqual(rowsBy(owner), { act: ['a1', 'a2'] })
+  assert.equal(rowIn(owner, 'a1').summary, 'Ann wants the report')
+  assert.equal(pl.calls.length, calls, 'no new provider call: the verdict at the same rev is still held')
+  // `ccc inbox why` on a read item: in the Read view, not placed.
+  assert.match((await ctx.runCli(['why', 'bronos.mail:r0'])).stdout, /read: in the Read view/)
+  // The badge counts unread rows of badge groups only.
+  assert.equal(ctx.badges.at(-1), 2)
+  inbox.dispose()
+})
